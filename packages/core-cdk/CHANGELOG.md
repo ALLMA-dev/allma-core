@@ -1,5 +1,11 @@
 # @allma/core-cdk
 
+## 1.8.2
+
+### Patch Changes
+
+- b1c44c9: A fallback step can read the failed step's error at `$.lastError` (`errorName`, `errorMessage`, `errorDetails`, `isRetryable`). A flow that already uses a context key named `lastError` has that key overwritten when a fallback fires.
+
 ## 1.8.1
 
 ### Patch Changes
