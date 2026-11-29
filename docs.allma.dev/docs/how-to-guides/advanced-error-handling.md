@@ -97,6 +97,19 @@ What happens after all retries are exhausted? Instead of letting the entire flow
     }
     ```
 
+### Reading the Failure in the Fallback Step
+
+The engine writes the failed step's error to the flow context at `$.lastError`. Map it into the fallback step like any other context value:
+
+```json
+"inputMappings": {
+  "reason": "$.lastError.errorMessage",
+  "failedStep": "$.lastError.errorDetails.failedStepInstanceId"
+}
+```
+
+`$.lastError` has `errorName`, `errorMessage`, `errorDetails` (`failedStepInstanceId` plus any details the error carries) and `isRetryable`. A later failure that routes to a fallback overwrites it. It also overwrites a context key that you named `lastError`.
+
 ### Surfacing Fallback Failures Loudly (`logLevel`)
 
 By default, the engine logs a `WARN` when transitioning to a fallback step. For permanent failures (such as invalid query syntax or schema violations), this can cause the flow to report success while silently taking the fallback path.
