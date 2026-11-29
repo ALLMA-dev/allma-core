@@ -26,6 +26,7 @@ describe('handleTerminalError', () => {
       failedStepInstanceId: 'step-1',
       dynamodb_params: { TableName: 'T' },
     });
+    expect(result.currentContextData.lastError).toBeUndefined();
     expect(errorSpy).toHaveBeenCalledWith(
       "Error processing step 'step-1'. No fallback configured. Flow will fail.",
       { error: 'boom' },
@@ -48,6 +49,25 @@ describe('handleTerminalError', () => {
       { error: 'boom' },
       rt.flowExecutionId,
     );
+  });
+
+  it('exposes the failure to the fallback step at lastError and keeps other context', async () => {
+    vi.spyOn(coreSdk, 'log_warn').mockImplementation(() => {});
+    const rt = makeRuntimeState({ currentStepInstanceId: 'step-1', currentContextData: { existing: 1 } });
+    const step = makeStepInstance({ onError: { fallbackStepInstanceId: 'recover' } } as never);
+    const error = Object.assign(new Error('boom'), { name: 'CustomError', details: { code: 7 } });
+
+    const result = await handleTerminalError(error, step, rt);
+
+    expect(result.errorInfo).toBeUndefined();
+    expect(result.currentContextData.existing).toBe(1);
+    expect(result.currentContextData.lastError).toMatchObject({
+      errorName: 'CustomError',
+      errorMessage: 'boom',
+      isRetryable: false,
+      errorDetails: { failedStepInstanceId: 'step-1', code: 7 },
+    });
+    expect(result.currentContextData.lastError.errorDetails.stack).toBeUndefined();
   });
 
   it('defaults the error name when the error has none', async () => {
