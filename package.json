@@ -33,7 +33,7 @@
     "@mantine/dates": "^8.3.18",
     "@mantine/form": "^8.3.18",
     "@mantine/hooks": "^9.5.1",
-    "@mantine/modals": "^8.3.18",
+    "@mantine/modals": "^9.9.1",
     "@mantine/notifications": "^8.3.18",
     "@tanstack/react-query": "^5.96.0",
     "@tensorflow/tfjs": "^4.22.0",
