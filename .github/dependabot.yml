@@ -6,6 +6,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # Dependabot cannot add a changeset, so an update that the current range allows must move only the lockfile.
+    versioning-strategy: increase-if-necessary
     groups:
       react:
         patterns:
@@ -37,7 +39,15 @@ updates:
           - "langchain"
         update-types:
           - "major"
+      mantine:
+        patterns:
+          - "@mantine/*"
+        update-types:
+          - "major"
     ignore:
+      # Mantine 9 breaks the published peer range of admin-shell (^8), a major bump that only a maintainer may choose.
+      - dependency-name: "@mantine/*"
+        update-types: ["version-update:semver-major"]
       # The newest eslint-plugin-react (7.37.5) crashes on eslint 10: contextOrFilename.getFilename is not a function.
       - dependency-name: "eslint"
         update-types: ["version-update:semver-major"]
