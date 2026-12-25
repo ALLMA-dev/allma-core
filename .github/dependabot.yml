@@ -7,6 +7,8 @@ updates:
       interval: "weekly"
     # No version updates: refresh-lockfile.yml does them. This entry configures security updates only.
     open-pull-requests-limit: 0
+    # Applies to security PRs only.
+    versioning-strategy: increase-if-necessary
     ignore:
       # typescript-eslint 8 refuses to load on typescript 7; it supports only typescript <6.1.
       - dependency-name: "typescript"
