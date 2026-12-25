@@ -261,7 +261,9 @@ export const handleLlmInvocation: StepHandler = async (
   const contextSizes = getObjectSizes(templateContext);
 
   log_debug('Final context keys for prompt template', { keys: Object.keys(templateContext), sizes: contextSizes }, correlationId);
-  const finalPrompt = await templateService.render(promptTemplate.content, templateContext, correlationId);
+  const promptSegments = await templateService.renderPromptSegments(promptTemplate.content, templateContext, correlationId);
+  const finalPrompt = promptSegments.map((segment) => segment.text).join('');
+  const hasCachePoint = promptSegments.some((segment) => segment.cachePoint);
 
   // Resolve media (images/PDFs) once for all model attempts. Media lives on the prompt, not the
   // model, so the same resolved set is sent to the primary and every fallback. Resolution happens
@@ -330,6 +332,7 @@ export const handleLlmInvocation: StepHandler = async (
         provider: model.provider,
         modelId: model.modelId,
         prompt: finalPrompt,
+        ...(hasCachePoint && { promptSegments }),
         ...(resolvedMedia.length > 0 && { media: resolvedMedia }),
         ...(resolvedTools.length > 0 && { tools: resolvedTools }),
         ...(resolvedToolChoice !== undefined && { toolChoice: resolvedToolChoice }),
@@ -442,7 +445,8 @@ export const handleLlmInvocation: StepHandler = async (
 
   // Strip raw base64 media from the logged invocation parameters — keep only a lightweight
   // summary so large blobs never land in outputData or the S3 execution traces.
-  const { media: loggedMedia, ...restForLog } = finalGenerationRequest!;
+  // The segments repeat the text of `prompt`, so they stay out too.
+  const { media: loggedMedia, promptSegments: _promptSegments, ...restForLog } = finalGenerationRequest!;
   const invocationParametersForLog = {
     ...restForLog,
     ...(loggedMedia && {

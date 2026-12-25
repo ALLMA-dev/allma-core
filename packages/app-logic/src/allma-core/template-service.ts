@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import Handlebars from 'handlebars';
 import { JSONPath } from 'jsonpath-plus';
-import { MappingEvent, MappingEventStatus, MappingEventType, TemplateContextMappingItem, isS3OutputPointerWrapper } from '@allma/core-types';
+import { MappingEvent, MappingEventStatus, MappingEventType, TemplateContextMappingItem, type LlmPromptSegment, isS3OutputPointerWrapper } from '@allma/core-types';
 import {
   log_debug,
   log_warn,
@@ -50,6 +51,7 @@ export class TemplateService {
         context: Record<string, any>,
         correlationId?: string,
         cache?: S3HydrationCache,
+        helpers?: Record<string, Handlebars.HelperDelegate>,
     ): Promise<string> {
         // Handlebars is synchronous, so any S3 pointers referenced by the template must be resolved
         // up front. The naive approach — hydrating the *entire* context — is catastrophic when the
@@ -71,7 +73,7 @@ export class TemplateService {
             strict: false,  // Be lenient with missing properties, they'll just be empty.
         });
 
-        const result = compiledTemplate(hydratedContext);
+        const result = compiledTemplate(hydratedContext, helpers && { helpers });
 
         // Ensure the final output is always a string. If Handlebars returns an object
         // (e.g., from a template like `{{myObject}}`), stringify it.
@@ -81,6 +83,51 @@ export class TemplateService {
         
         // Coerce other types (number, boolean) to string, which is the expected behavior.
         return String(result ?? '');
+    }
+
+    /**
+     * Renders an LLM prompt and splits it at each `{{cachePoint}}`. The segment texts join to the full prompt.
+     */
+    public async renderPromptSegments(
+        template: string,
+        context: Record<string, any>,
+        correlationId?: string,
+    ): Promise<LlmPromptSegment[]> {
+        // The marker is random for each render, so text from the context cannot forge a cache point.
+        const marker = `cache-point-${randomUUID()}`;
+        const rendered = await this.render(template, context, correlationId, undefined, {
+            // A context variable with the same name wins, as it did before this helper existed.
+            cachePoint(this: unknown, options: Handlebars.HelperOptions) {
+                const hasOwnValue = typeof this === 'object' && this !== null && 'cachePoint' in this;
+                if ('fn' in options) {
+                    // `{{#cachePoint}}` is a section on that variable, never a cache point.
+                    return Handlebars.helpers.blockHelperMissing.call(this, hasOwnValue ? this.cachePoint : undefined, options);
+                }
+                return hasOwnValue ? this.cachePoint : marker;
+            },
+        });
+
+        // Providers reject a text block that is empty or only whitespace, so such text joins a neighbour.
+        const chunks = rendered.split(marker);
+        const tail = chunks.pop() ?? '';
+        const segments: LlmPromptSegment[] = [];
+        let carried = '';
+        for (const chunk of chunks) {
+            const text = carried + chunk;
+            if (text.trim()) {
+                segments.push({ text, cachePoint: true });
+                carried = '';
+            } else {
+                carried = text;
+            }
+        }
+        const last = carried + tail;
+        if (last.trim() || segments.length === 0) {
+            segments.push({ text: last });
+        } else {
+            segments[segments.length - 1].text += last;
+        }
+        return segments;
     }
 
     /**

@@ -106,6 +106,23 @@ describe('handleLlmInvocation', () => {
     });
   });
 
+  it('passes prompt segments only when the template has a cache point, and logs the prompt once', async () => {
+    const generateContent = stubAdapter({ responseText: 'a' }, { responseText: 'b' });
+
+    await handleLlmInvocation(makeLlmStepDef(), {}, makeRuntimeState());
+    expect(generateContent.mock.calls[0][0]).not.toHaveProperty('promptSegments');
+
+    mockedLoadPromptTemplate.mockResolvedValue({ ...makePromptTemplate(), content: 'Rules.{{cachePoint}} Hello {{name}}' });
+    const result = await handleLlmInvocation(makeLlmStepDef(), { name: 'Ada' }, makeRuntimeState());
+
+    expect(generateContent.mock.calls[1][0]).toMatchObject({
+      prompt: 'Rules. Hello Ada',
+      promptSegments: [{ text: 'Rules.', cachePoint: true }, { text: ' Hello Ada' }],
+    });
+    expect(result.outputData!._meta.llmPrompt).toBe('Rules. Hello Ada');
+    expect(result.outputData!._meta.llmInvocationParameters).not.toHaveProperty('promptSegments');
+  });
+
   it('parses a valid JSON response and spreads it into outputData when jsonOutputMode is on', async () => {
     stubAdapter({ responseText: JSON.stringify({ greeting: 'Hello', target: 'JSON' }) });
 

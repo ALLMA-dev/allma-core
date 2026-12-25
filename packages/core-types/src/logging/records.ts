@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AllmaErrorSchema, S3PointerSchema } from '../common/core.js';
 import { ExecutionKindSchema } from '../common/enums.js';
 import { NotificationConfigSchema } from '../notifications/execution-events.js';
+import { LlmTokenUsageSchema } from '../llm/index.js';
 import { StartFlowExecutionInputSchema } from '../runtime/core.js';
 import { StepInstanceSchema } from '../steps/definitions.js';
 import { MappingEventSchema, TransitionEvaluationEventSchema } from './events.js';
@@ -124,6 +125,10 @@ export const AllmaStepExecutionRecordSchema = z.object({
   // Populated for LLM_INVOCATION COMPLETED events; omitted otherwise.
   inputTokens: z.number().int().optional(),
   outputTokens: z.number().int().optional(),
+  cachedInputTokens: z.number().int().optional(),
+  cacheWriteInputTokens: z.number().int().optional(),
+  // Sort key of the sparse GSI_StepStats_ByCacheUsage. The logger sets it to startTime only when a cache count is above 0.
+  cacheUsageTime: z.string().optional(),
   attemptNumber: z.number().int().min(1).optional(),
   errorInfoSummary: z.object({ errorName: z.string(), errorMessage: z.string() }).optional(),
   fullRecordS3Pointer: S3PointerSchema,
@@ -151,6 +156,8 @@ export const FullLogStepExecutionRecordSchema = z.object({
     durationMs: z.number().int().optional(),
     inputTokens: z.number().int().optional(),
     outputTokens: z.number().int().optional(),
+    cachedInputTokens: z.number().int().optional(),
+    cacheWriteInputTokens: z.number().int().optional(),
     attemptNumber: z.number().int().min(1).optional(),
     inputMappingResult: z.record(z.any()).nullable().optional(),
     outputData: z.record(z.any()).nullable().optional(),
@@ -161,7 +168,7 @@ export const FullLogStepExecutionRecordSchema = z.object({
     templateContextMappingContext: z.record(z.any()).nullable().optional(),
     stepInstanceConfig: StepInstanceSchema.optional(),
     logDetails: z.object({
-      tokenUsage: z.object({ inputTokens: z.number().int().optional(), outputTokens: z.number().int().optional() }).optional(),
+      tokenUsage: LlmTokenUsageSchema.optional(),
       llmPrompt: z.string().optional(),
       llmRawResponse: z.string().optional(),
       templateContextMappingResult: z.record(z.any()).nullable().optional(),
@@ -176,6 +183,7 @@ export type LogStepExecutionRecord = z.infer<typeof FullLogStepExecutionRecordSc
 export const MinimalLogStepExecutionRecordSchema = AllmaStepExecutionRecordSchema.omit({
     eventTimestamp_stepInstanceId_attempt: true,
     itemType: true,
+    cacheUsageTime: true,
     ttl: true,
 });
 export type MinimalLogStepExecutionRecord = z.infer<typeof MinimalLogStepExecutionRecordSchema>;

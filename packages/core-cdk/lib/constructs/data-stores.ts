@@ -185,6 +185,16 @@ export class AllmaDataStores extends Construct {
       ],
     });
 
+    // Sparse: the logger sets cacheUsageTime only on steps with prompt-cache tokens. A separate index,
+    // because CloudFormation cannot change the projection of GSI_StepStats_ByTime on a deployed table.
+    this.allmaFlowExecutionLogTable.addGlobalSecondaryIndex({
+      indexName: 'GSI_StepStats_ByCacheUsage',
+      partitionKey: { name: 'itemType', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'cacheUsageTime', type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.INCLUDE,
+      nonKeyAttributes: ['cachedInputTokens', 'cacheWriteInputTokens'],
+    });
+
     // Table to store task tokens for paused flows.
     this.allmaFlowContinuationStateTable = new dynamodb.Table(this, 'AllmaFlowContinuationStateTable', {
       tableName: `AllmaFlowContinuationState-${stageConfig.stage}`,

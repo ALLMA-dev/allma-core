@@ -127,6 +127,17 @@ describe('executeStandardStep', () => {
     expect(statuses).toContain('COMPLETED');
   });
 
+  it('promotes cache token counts to the COMPLETED log record', async () => {
+    const tokenUsage = { inputTokens: 7, outputTokens: 2, cachedInputTokens: 3000, cacheWriteInputTokens: 0 };
+    stubHandler({ outputData: { ok: true, _meta: { tokenUsage } } });
+    mockedLogger.logStepExecution.mockClear();
+
+    await run(makeStepInstance(), makeRuntimeState({ enableExecutionLogs: true }));
+
+    const completed = mockedLogger.logStepExecution.mock.calls.map(c => c[0]).find(r => r.status === 'COMPLETED');
+    expect(completed).toMatchObject(tokenUsage);
+  });
+
   describe('error handling', () => {
     it('converts a content error into a RetryableStepError while attempts remain', async () => {
       const handler = vi.fn().mockRejectedValue(new ContentBasedRetryableError('bad json'));

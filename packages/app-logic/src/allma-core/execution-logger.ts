@@ -203,8 +203,11 @@ export const handler: Handler<ExecutionLoggerPayload, void> = async (event) => {
                 const eventTimestamp = minimalStepData.eventTimestamp;
                 const sortKeyString = `STEP#${eventTimestamp}#${minimalStepData.stepInstanceId}#${attempt}#${minimalStepData.status}`;
 
+                const hasCacheUsage = (minimalStepData.cachedInputTokens ?? 0) > 0 || (minimalStepData.cacheWriteInputTokens ?? 0) > 0;
+
                 const itemToPut = {
                     ...minimalStepData,
+                    ...(hasCacheUsage && { cacheUsageTime: minimalStepData.startTime }),
                     eventTimestamp_stepInstanceId_attempt: sortKeyString,
                     itemType: ITEM_TYPE_ALLMA_STEP_EXECUTION_RECORD,
                     ttl: ttl,

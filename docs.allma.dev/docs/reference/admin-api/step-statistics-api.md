@@ -39,7 +39,9 @@ series for spotting peaks.
               "failCount": 3,
               "avgDurationMs": 1840.5,
               "inputTokens": 48213,
-              "outputTokens": 12044
+              "outputTokens": 12044,
+              "cachedInputTokens": 310400,
+              "cacheWriteInputTokens": 9600
             }
           ],
           "byFlow": [
@@ -48,7 +50,7 @@ series for spotting peaks.
               "count": 120,
               "failCount": 2,
               "byStepType": [
-                { "stepType": "LLM_INVOCATION", "count": 120, "failCount": 2, "avgDurationMs": 1900, "inputTokens": 40000, "outputTokens": 10000 }
+                { "stepType": "LLM_INVOCATION", "count": 120, "failCount": 2, "avgDurationMs": 1900, "inputTokens": 40000, "outputTokens": 10000, "cachedInputTokens": 250000, "cacheWriteInputTokens": 8000 }
               ]
             }
           ]
@@ -65,7 +67,7 @@ series for spotting peaks.
 | Field | Description |
 | ----- | ----------- |
 | `last24Hours` / `last7Days` | Summary for the window: `totalSteps`, a `byStepType` breakdown, and a `byFlow` breakdown (each with its own per-step-type detail). Both arrays are sorted by `count` descending, so the first entries are the "peaks". |
-| `byStepType[]` | Per step type: `count`, `failCount`, `avgDurationMs` (averaged over events that recorded a duration), and `inputTokens` / `outputTokens` (populated for AI steps such as `LLM_INVOCATION`; `0` otherwise). |
+| `byStepType[]` | Per step type: `count`, `failCount`, `avgDurationMs` (averaged over events that recorded a duration), `inputTokens` / `outputTokens`, and the [prompt cache](../step-types/01-llm-invocation.md#prompt-caching) counts `cachedInputTokens` / `cacheWriteInputTokens` (populated for AI steps such as `LLM_INVOCATION`; `0` otherwise). The cache counts are absent while a deployment still builds their index. Do not add `cachedInputTokens` to `inputTokens` for Gemini steps: there `inputTokens` already includes it. |
 | `byFlow[]` | Per flow: total `count` / `failCount` plus a nested `byStepType` breakdown. |
 | `perHour` | 24 hourly buckets over the last 24h (gap-filled with `0`), scoped to the active filter. |
 | `perDay` | 7 daily buckets over the last 7d (gap-filled with `0`), scoped to the active filter. |

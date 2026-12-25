@@ -86,6 +86,78 @@ describe('BedrockAdapter.generateContent', () => {
     expect(content).toEqual([{ text: 'Hello' }]);
   });
 
+  describe('prompt cache points', () => {
+    const cachedRequest = (overrides: Partial<LlmGenerationRequest> = {}) =>
+      makeRequest({ prompt: 'rulesdata', promptSegments: [{ text: 'rules', cachePoint: true }, { text: 'data' }], ...overrides });
+    const sentContent = () => (lastSentBody().messages as Array<{ content: unknown }>)[0].content;
+
+    it('marks Claude text blocks, keeps media first, and reports cache tokens apart from inputTokens', async () => {
+      bedrockMock.on(InvokeModelCommand).resolves({
+        body: encode({
+          content: [{ text: 'x' }],
+          usage: { input_tokens: 7, output_tokens: 2, cache_read_input_tokens: 3000, cache_creation_input_tokens: 0 },
+        }),
+      });
+
+      const result = await adapter.generateContent(
+        cachedRequest({
+          modelId: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
+          media: [{ kind: LlmMediaKind.IMAGE, mimeType: 'image/png', data: 'imgdata' }],
+        })
+      );
+
+      expect(sentContent()).toEqual([
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'imgdata' } },
+        { type: 'text', text: 'rules', cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: 'data' },
+      ]);
+      expect(result.tokenUsage).toEqual({ inputTokens: 7, outputTokens: 2, cachedInputTokens: 3000, cacheWriteInputTokens: 0 });
+    });
+
+    it('sends at most four markers, and still sends all the text', async () => {
+      bedrockMock.on(InvokeModelCommand).resolves({ body: encode({ content: [{ text: 'x' }], usage: {} }) });
+
+      await adapter.generateContent(
+        cachedRequest({
+          modelId: 'anthropic.claude-3-7-sonnet-20250219-v1:0',
+          prompt: 'abcde',
+          promptSegments: [...'abcde'].map((text) => ({ text, cachePoint: true })),
+        })
+      );
+
+      const content = sentContent() as Array<{ text: string; cache_control?: unknown }>;
+      expect(content.map((block) => block.text).join('')).toBe('abcde');
+      expect(content.map((block) => 'cache_control' in block)).toEqual([true, true, true, true, false]);
+    });
+
+    it('puts the Nova cachePoint on the text block and reads its cache tokens', async () => {
+      bedrockMock.on(InvokeModelCommand).resolves({
+        body: encode({
+          output: { message: { content: [{ text: 'nova' }] } },
+          usage: { inputTokens: 7, outputTokens: 2, cacheReadInputTokenCount: 0, cacheWriteInputTokenCount: 1500 },
+        }),
+      });
+
+      const result = await adapter.generateContent(cachedRequest({ modelId: 'us.amazon.nova-2-lite-v1:0' }));
+
+      expect(sentContent()).toEqual([{ text: 'rules', cachePoint: { type: 'default' } }, { text: 'data' }]);
+      expect(result.tokenUsage).toEqual({ inputTokens: 7, outputTokens: 2, cachedInputTokens: 0, cacheWriteInputTokens: 1500 });
+    });
+
+    it.each([
+      ['anthropic.claude-3-5-sonnet-20240620-v1:0', 'rulesdata'],
+      ['anthropic.claude-v2:1', 'rulesdata'],
+      ['amazon.nova-premier-v1:0', [{ text: 'rulesdata' }]],
+      ['openai.gpt-oss-120b-1:0', 'rulesdata'],
+    ])('sends the plain prompt to %s, which has no caching', async (modelId, expected) => {
+      bedrockMock.on(InvokeModelCommand).resolves({ body: encode({}) });
+
+      await adapter.generateContent(cachedRequest({ modelId })).catch(() => undefined);
+
+      expect(sentContent()).toEqual(expected);
+    });
+  });
+
   it('resolves the provider from an inference-profile prefixed model id', async () => {
     bedrockMock.on(InvokeModelCommand).resolves({
       body: encode({ content: [{ text: 'ok' }], usage: {} }),

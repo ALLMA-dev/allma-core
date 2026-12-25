@@ -234,7 +234,7 @@ Each object in the array must have two properties:
         fields: {
             llmProvider: `The AI provider to use, such as \`AWS_BEDROCK\` or \`GEMINI\`.`,
             modelId: `The specific model identifier from the chosen provider (e.g., \`anthropic.claude-3-sonnet-20240229-v1:0\` for Bedrock, or \`gemini-1.5-pro-latest\` for Gemini).`,
-            promptTemplateId: `The ID of a versioned, reusable Prompt Template to use for this invocation. The flow will automatically load the latest **published** version of this template.`,
+            promptTemplateId: `The ID of a versioned, reusable Prompt Template to use for this invocation. The flow will automatically load the latest **published** version of this template. Put \`{{cachePoint}}\` at the end of the stable part of the template to cache it on models that support prompt caching.`,
             directPrompt: `A raw prompt string entered directly into the step. If provided, this **overrides** the \`promptTemplateId\`. Useful for simple, one-off prompts. Supports Handlebars templating.`,
             inferenceParameters: `
 #### Inference Parameters

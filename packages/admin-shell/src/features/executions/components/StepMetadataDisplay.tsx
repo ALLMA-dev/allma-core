@@ -106,6 +106,12 @@ export function StepMetadataDisplay({ metadata }: { metadata: Record<string, any
                     <Group>
                         <Badge variant="light">Input: {tokenUsage.inputTokens ?? 'N/A'}</Badge>
                         <Badge variant="light">Output: {tokenUsage.outputTokens ?? 'N/A'}</Badge>
+                        {tokenUsage.cachedInputTokens !== undefined && (
+                            <Badge variant="light" color="teal">Cache read: {tokenUsage.cachedInputTokens}</Badge>
+                        )}
+                        {tokenUsage.cacheWriteInputTokens !== undefined && (
+                            <Badge variant="light" color="teal">Cache write: {tokenUsage.cacheWriteInputTokens}</Badge>
+                        )}
                     </Group>
                 </Paper>
             )}

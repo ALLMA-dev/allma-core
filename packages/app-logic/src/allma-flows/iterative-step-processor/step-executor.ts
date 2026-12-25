@@ -588,6 +588,12 @@ export const executeStandardStep = async (
       ...(logDetailsForRecord?.tokenUsage?.outputTokens !== undefined && {
         outputTokens: logDetailsForRecord.tokenUsage.outputTokens,
       }),
+      ...(logDetailsForRecord?.tokenUsage?.cachedInputTokens !== undefined && {
+        cachedInputTokens: logDetailsForRecord.tokenUsage.cachedInputTokens,
+      }),
+      ...(logDetailsForRecord?.tokenUsage?.cacheWriteInputTokens !== undefined && {
+        cacheWriteInputTokens: logDetailsForRecord.tokenUsage.cacheWriteInputTokens,
+      }),
       logDetails: logDetailsForRecord,
       inputMappingResult: finalStepInput,
       outputData: finalOutputForMapping, 

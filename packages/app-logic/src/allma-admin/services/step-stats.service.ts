@@ -9,13 +9,17 @@ import {
     FlowStepBucket,
     StepTimeBucket,
 } from '@allma/core-types';
+import { log_warn } from '@allma/core-sdk';
 import { subDays, subHours } from 'date-fns';
 
 const ddbDocClient = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const FLOW_EXECUTION_LOG_TABLE_NAME = process.env[ENV_VAR_NAMES.ALLMA_FLOW_EXECUTION_LOG_TABLE_NAME]!;
 
 /** GSI dedicated to querying step-execution records by time (PK itemType, SK startTime). */
-const GSI_NAME = 'GSI_StepStats_ByTime';
+const STEPS_INDEX = { name: 'GSI_StepStats_ByTime', sortKey: 'startTime' } as const;
+
+/** Sparse GSI that holds only the records with prompt-cache tokens, and projects only those counts. */
+const CACHE_USAGE_INDEX = { name: 'GSI_StepStats_ByCacheUsage', sortKey: 'cacheUsageTime' } as const;
 
 /**
  * Only terminal step events represent a completed unit of work. Counting these (rather than
@@ -31,8 +35,15 @@ export interface StepStatsFilters {
     flowDefinitionId?: string;
 }
 
+interface CacheUsageRecord {
+    flowExecutionId: string;
+    eventTimestamp_stepInstanceId_attempt: string;
+    cachedInputTokens?: number;
+    cacheWriteInputTokens?: number;
+}
+
 /** A raw step-execution record as projected by the GSI (only the attributes we aggregate). */
-interface StepRecord {
+interface StepRecord extends CacheUsageRecord {
     stepType: string;
     status: string;
     startTime: string;
@@ -43,19 +54,23 @@ interface StepRecord {
 }
 
 /**
- * Queries every step-execution record in the given time window from the GSI, paginating until
+ * Queries every step-execution record in the given time window from a GSI, paginating until
  * exhausted. NOTE: this reads all step records in the window (one GSI partition); see the API
  * docs for the scale caveat and the rollup-table migration path.
  */
-const queryStepRecordsByTime = async (startTime: string, endTime: string): Promise<StepRecord[]> => {
-    let allItems: StepRecord[] = [];
+const queryRecordsByTime = async <T>(
+    index: typeof STEPS_INDEX | typeof CACHE_USAGE_INDEX,
+    startTime: string,
+    endTime: string,
+): Promise<T[]> => {
+    let allItems: T[] = [];
     let lastEvaluatedKey: Record<string, unknown> | undefined;
 
     do {
         const queryParams: QueryCommandInput = {
             TableName: FLOW_EXECUTION_LOG_TABLE_NAME,
-            IndexName: GSI_NAME,
-            KeyConditionExpression: 'itemType = :itemType AND startTime BETWEEN :start AND :end',
+            IndexName: index.name,
+            KeyConditionExpression: `itemType = :itemType AND ${index.sortKey} BETWEEN :start AND :end`,
             ExpressionAttributeValues: {
                 ':itemType': ITEM_TYPE_ALLMA_STEP_EXECUTION_RECORD,
                 ':start': startTime,
@@ -66,12 +81,42 @@ const queryStepRecordsByTime = async (startTime: string, endTime: string): Promi
 
         const { Items, LastEvaluatedKey } = await ddbDocClient.send(new QueryCommand(queryParams));
         if (Items) {
-            allItems = allItems.concat(Items as StepRecord[]);
+            allItems = allItems.concat(Items as T[]);
         }
         lastEvaluatedKey = LastEvaluatedKey;
     } while (lastEvaluatedKey);
 
     return allItems;
+};
+
+const recordKey = (r: CacheUsageRecord): string => `${r.flowExecutionId}|${r.eventTimestamp_stepInstanceId_attempt}`;
+
+/**
+ * A deployment can update this Lambda before DynamoDB finishes the index. Until then a Query on it
+ * fails with a ValidationException, and the statistics must still load.
+ */
+const queryCacheUsage = async (startTime: string, endTime: string): Promise<CacheUsageRecord[] | undefined> => {
+    try {
+        return await queryRecordsByTime<CacheUsageRecord>(CACHE_USAGE_INDEX, startTime, endTime);
+    } catch (error) {
+        if (!(error instanceof Error) || error.name !== 'ValidationException') throw error;
+        log_warn('The cache usage index is not queryable; returning statistics without cache counts.', {
+            index: CACHE_USAGE_INDEX.name,
+            error: error.message,
+        });
+        return undefined;
+    }
+};
+
+/** Reads the step records of the window and adds the cache counts from the sparse index. */
+const queryStepRecords = async (startTime: string, endTime: string): Promise<StepRecord[]> => {
+    const [records, cacheRecords] = await Promise.all([
+        queryRecordsByTime<StepRecord>(STEPS_INDEX, startTime, endTime),
+        queryCacheUsage(startTime, endTime),
+    ]);
+    if (!cacheRecords) return records;
+    const cacheByKey = new Map(cacheRecords.map((r) => [recordKey(r), r]));
+    return records.map((r) => ({ cachedInputTokens: 0, cacheWriteInputTokens: 0, ...r, ...cacheByKey.get(recordKey(r)) }));
 };
 
 /** Keeps only terminal events that match the optional step-type / flow filters. */
@@ -94,6 +139,9 @@ interface Accumulator {
     durationCount: number;
     inputTokens: number;
     outputTokens: number;
+    /** Undefined when the cache counts could not be read. */
+    cachedInputTokens?: number;
+    cacheWriteInputTokens?: number;
 }
 
 const newAccumulator = (): Accumulator => ({
@@ -114,6 +162,8 @@ const accumulate = (acc: Accumulator, r: StepRecord): void => {
     }
     if (typeof r.inputTokens === 'number') acc.inputTokens += r.inputTokens;
     if (typeof r.outputTokens === 'number') acc.outputTokens += r.outputTokens;
+    if (typeof r.cachedInputTokens === 'number') acc.cachedInputTokens = (acc.cachedInputTokens ?? 0) + r.cachedInputTokens;
+    if (typeof r.cacheWriteInputTokens === 'number') acc.cacheWriteInputTokens = (acc.cacheWriteInputTokens ?? 0) + r.cacheWriteInputTokens;
 };
 
 const toStepTypeBucket = (stepType: string, acc: Accumulator): StepTypeBucket => ({
@@ -123,6 +173,8 @@ const toStepTypeBucket = (stepType: string, acc: Accumulator): StepTypeBucket =>
     avgDurationMs: acc.durationCount > 0 ? acc.durationSumMs / acc.durationCount : 0,
     inputTokens: acc.inputTokens,
     outputTokens: acc.outputTokens,
+    cachedInputTokens: acc.cachedInputTokens,
+    cacheWriteInputTokens: acc.cacheWriteInputTokens,
 });
 
 /** Builds the by-step-type and by-flow breakdowns for a set of already-filtered records. */
@@ -189,15 +241,15 @@ const DAY_MS = 24 * HOUR_MS;
 
 /**
  * Computes per-step statistics over the last 24 hours and last 7 days, plus per-hour and
- * per-day time series for spotting peaks. A single 7-day query feeds both windows.
+ * per-day time series for spotting peaks. One 7-day read feeds both windows.
  */
 export const getStepStats = async (filters: StepStatsFilters = {}): Promise<StepStatsResponse> => {
     const now = new Date();
     const last24hFrom = subHours(now, 24);
     const last7dFrom = subDays(now, 7);
 
-    // One query for the widest window; the 24h window is derived by filtering in-process.
-    const allRecords = await queryStepRecordsByTime(last7dFrom.toISOString(), now.toISOString());
+    // One read for the widest window; the 24h window is derived by filtering in-process.
+    const allRecords = await queryStepRecords(last7dFrom.toISOString(), now.toISOString());
 
     const records7d = selectRecords(allRecords, filters, last7dFrom);
     const records24h = selectRecords(allRecords, filters, last24hFrom);

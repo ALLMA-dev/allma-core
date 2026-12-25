@@ -21,7 +21,7 @@ const records = [
   { stepType: 'LLM_INVOCATION', status: 'STARTED', startTime: iso(30 * 60 * 1000), flowDefinitionId: 'flow-a' },
   { stepType: 'LLM_INVOCATION', status: 'COMPLETED', startTime: iso(3 * DAY), durationMs: 2000, flowDefinitionId: 'flow-b', inputTokens: 200, outputTokens: 80 },
   { stepType: 'DATA_LOAD', status: 'COMPLETED', startTime: iso(6 * DAY), durationMs: 300, flowDefinitionId: 'flow-b' },
-];
+].map((r, n) => ({ ...r, flowExecutionId: 'exec', eventTimestamp_stepInstanceId_attempt: `STEP#${n}` }));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -55,6 +55,36 @@ describe('getStepStats', () => {
 
     expect(byType.API_CALL.count).toBe(1);
     expect(byType.API_CALL.failCount).toBe(1);
+  });
+
+  it('adds the cache counts from the sparse index to the matching step only', async () => {
+    ddbMock
+      .on(QueryCommand, { IndexName: 'GSI_StepStats_ByTime' })
+      .resolves({ Items: records })
+      .on(QueryCommand, { IndexName: 'GSI_StepStats_ByCacheUsage' })
+      .resolves({ Items: [{ flowExecutionId: 'exec', eventTimestamp_stepInstanceId_attempt: 'STEP#3', cachedInputTokens: 900, cacheWriteInputTokens: 40 }] });
+
+    const stats = await getStepStats();
+    const llm = (range: typeof stats.last7Days) => range.byStepType.find((b) => b.stepType === 'LLM_INVOCATION');
+
+    expect(llm(stats.last7Days)).toMatchObject({ count: 2, inputTokens: 300, cachedInputTokens: 900, cacheWriteInputTokens: 40 });
+    expect(llm(stats.last24Hours)).toMatchObject({ count: 1, cachedInputTokens: 0, cacheWriteInputTokens: 0 });
+  });
+
+  it('returns the statistics without cache counts while the cache usage index is not queryable', async () => {
+    ddbMock
+      .on(QueryCommand, { IndexName: 'GSI_StepStats_ByTime' })
+      .resolves({ Items: records })
+      .on(QueryCommand, { IndexName: 'GSI_StepStats_ByCacheUsage' })
+      .rejects(Object.assign(new Error('Cannot read from backfilling global secondary index'), { name: 'ValidationException' }));
+
+    const stats = await getStepStats();
+    const llm = stats.last7Days.byStepType.find((b) => b.stepType === 'LLM_INVOCATION');
+
+    expect(stats.last7Days.totalSteps).toBe(4);
+    expect(llm).toMatchObject({ count: 2, inputTokens: 300, outputTokens: 130 });
+    expect(llm?.cachedInputTokens).toBeUndefined();
+    expect(llm?.cacheWriteInputTokens).toBeUndefined();
   });
 
   it('groups by flow with nested per-step-type detail', async () => {
