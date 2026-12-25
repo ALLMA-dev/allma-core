@@ -5,55 +5,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
-    # Whatever this says, Dependabot raises dependencies and devDependencies ranges in workspace package.json files (dependabot-core #14542).
+    # No version updates: refresh-lockfile.yml does them. This entry configures security updates only.
+    open-pull-requests-limit: 0
+    # Applies to security PRs only.
     versioning-strategy: increase-if-necessary
-    groups:
-      react:
-        patterns:
-          - "react"
-          - "react-dom"
-          - "@types/react"
-          - "@types/react-dom"
-      minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-      aws-sdk:
-        patterns:
-          - "@aws-sdk/*"
-        update-types:
-          - "major"
-      aws-cdk:
-        patterns:
-          - "aws-cdk*"
-          - "@aws-cdk/*"
-          - "cdk-nag"
-        update-types:
-          - "major"
-      langchain:
-        patterns:
-          - "@langchain/*"
-          - "langchain"
-        update-types:
-          - "major"
-      mantine:
-        patterns:
-          - "@mantine/*"
-        update-types:
-          - "major"
     ignore:
-      # Mantine 9 breaks the published peer range of admin-shell (^8), a major bump that only a maintainer may choose.
-      - dependency-name: "@mantine/*"
-        update-types: ["version-update:semver-major"]
-      # postal-mime 3 and 4 change the values that the email trigger gives to flows, so a maintainer must choose that major.
-      - dependency-name: "postal-mime"
-        update-types: ["version-update:semver-major"]
-      # The newest eslint-plugin-react (7.37.5) crashes on eslint 10: contextOrFilename.getFilename is not a function.
-      - dependency-name: "eslint"
-        update-types: ["version-update:semver-major"]
       # typescript-eslint 8 refuses to load on typescript 7; it supports only typescript <6.1.
       - dependency-name: "typescript"
         versions: [">=7"]
