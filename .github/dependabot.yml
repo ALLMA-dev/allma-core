@@ -6,7 +6,7 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
-    # Dependabot cannot add a changeset, so an update that the current range allows must move only the lockfile.
+    # Whatever this says, Dependabot raises dependencies and devDependencies ranges in workspace package.json files (dependabot-core #14542).
     versioning-strategy: increase-if-necessary
     groups:
       react:
