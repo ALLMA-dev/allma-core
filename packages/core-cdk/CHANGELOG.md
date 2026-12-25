@@ -1,5 +1,15 @@
 # @allma/core-cdk
 
+## 1.8.2
+
+### Patch Changes
+
+- 5e7414b: Update the AWS SDK and LangChain dependencies to their newest minor versions.
+- 2d78354: Update `langsmith` to 0.16, the version that `@langchain/core` already needs.
+- b1c44c9: A fallback step can read the failed step's error at `$.lastError` (`errorName`, `errorMessage`, `errorDetails`, `isRetryable`). A flow that already uses a context key named `lastError` has that key overwritten when a fallback fires.
+- Updated dependencies [5e7414b]
+  - @allma/core-sdk@1.4.2
+
 ## 1.8.1
 
 ### Patch Changes
