@@ -41,7 +41,7 @@
     "fast-xml-parser": "^5.12.1",
     "handlebars": "^4.7.10",
     "jsonpath-plus": "^10.4.0",
-    "postal-mime": "^4.2.2",
+    "postal-mime": "^2.6.0",
     "uuid": "^13.0.0",
     "zod": "^3.22.4"
   },

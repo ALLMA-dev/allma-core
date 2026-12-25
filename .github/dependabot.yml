@@ -48,6 +48,9 @@ updates:
       # Mantine 9 breaks the published peer range of admin-shell (^8), a major bump that only a maintainer may choose.
       - dependency-name: "@mantine/*"
         update-types: ["version-update:semver-major"]
+      # postal-mime 3 and 4 change the values that the email trigger gives to flows, so a maintainer must choose that major.
+      - dependency-name: "postal-mime"
+        update-types: ["version-update:semver-major"]
       # The newest eslint-plugin-react (7.37.5) crashes on eslint 10: contextOrFilename.getFilename is not a function.
       - dependency-name: "eslint"
         update-types: ["version-update:semver-major"]
