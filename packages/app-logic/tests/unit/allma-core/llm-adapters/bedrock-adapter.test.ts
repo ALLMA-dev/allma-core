@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
-import { LLMProviderType, LlmBuiltInToolType, LlmMediaKind, PermanentStepError, TransientStepError, type LlmGenerationRequest } from '@allma/core-types';
+import { ContentBasedRetryableError, LLMProviderType, LlmBuiltInToolType, LlmMediaKind, PermanentStepError, TransientStepError, type LlmGenerationRequest } from '@allma/core-types';
 import { mockClient, resetAwsClientMocks } from '../../_helpers/aws-mock.js';
 import { BedrockAdapter } from '../../../../src/allma-core/llm-adapters/bedrock-adapter.js';
 
@@ -258,5 +258,102 @@ describe('BedrockAdapter.generateContent', () => {
       adapter.generateContent(makeRequest({ tools: [functionTool, { type: LlmBuiltInToolType.CODE_EXECUTION }] })),
       LlmBuiltInToolType.CODE_EXECUTION
     );
+  });
+
+  const NOVA = 'us.amazon.nova-pro-v1:0';
+  const GPT_OSS = 'openai.gpt-oss-120b-1:0';
+  const otherTool = { ...functionTool, name: 'search' };
+  const tools = [functionTool, otherTool];
+  const named = { type: 'function' as const, name: 'calculator' };
+  const novaSpec = (tool: typeof functionTool) => ({
+    toolSpec: { name: tool.name, description: tool.description, inputSchema: { json: tool.parameters } },
+  });
+  const openaiSpec = (tool: typeof functionTool) => ({
+    type: 'function',
+    function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+  });
+  const novaBody = (content: unknown[]) => encode({ output: { message: { content } }, usage: {} });
+  const openaiBody = (message: unknown) => encode({ choices: [{ message }], usage: {} });
+  const openaiCall = (args: string) => ({ id: 'call_1', type: 'function', function: { name: 'calculator', arguments: args } });
+
+  it.each([
+    [undefined, { tools: tools.map(novaSpec) }],
+    ['auto' as const, { tools: tools.map(novaSpec), toolChoice: { auto: {} } }],
+    ['required' as const, { tools: tools.map(novaSpec), toolChoice: { any: {} } }],
+    [named, { tools: tools.map(novaSpec), toolChoice: { tool: { name: 'calculator' } } }],
+    ['none' as const, undefined],
+  ])('sends Nova the native toolConfig for toolChoice %j', async (toolChoice, toolConfig) => {
+    bedrockMock.on(InvokeModelCommand).resolves({ body: novaBody([{ text: 'ok' }]) });
+
+    await adapter.generateContent(makeRequest({ modelId: NOVA, tools, toolChoice }));
+
+    expect(lastSentBody().toolConfig).toEqual(toolConfig);
+  });
+
+  it('sends Nova a tool schema without the top-level keywords it does not support', async () => {
+    bedrockMock.on(InvokeModelCommand).resolves({ body: novaBody([{ text: 'ok' }]) });
+    const parameters = { ...functionTool.parameters, $schema: 'http://json-schema.org/draft-07/schema#', additionalProperties: false };
+
+    await adapter.generateContent(makeRequest({ modelId: NOVA, tools: [{ ...functionTool, parameters }] }));
+
+    expect(lastSentBody().toolConfig).toEqual({ tools: [novaSpec(functionTool)] });
+  });
+
+  it.each([
+    [undefined, tools.map(openaiSpec), undefined, ['user']],
+    ['auto' as const, tools.map(openaiSpec), 'auto', ['user']],
+    ['required' as const, tools.map(openaiSpec), 'required', ['developer', 'user']],
+    [named, [openaiSpec(functionTool)], { type: 'function', function: { name: 'calculator' } }, ['developer', 'user']],
+    ['none' as const, undefined, undefined, ['user']],
+  ])('sends GPT-OSS the native tools for toolChoice %j', async (toolChoice, sentTools, sentChoice, roles) => {
+    bedrockMock.on(InvokeModelCommand).resolves({ body: openaiBody({ content: null, tool_calls: [openaiCall('{}')] }) });
+
+    await adapter.generateContent(makeRequest({ modelId: GPT_OSS, tools, toolChoice }));
+
+    const body = lastSentBody();
+    expect(body.tools).toEqual(sentTools);
+    expect(body.tool_choice).toEqual(sentChoice);
+    expect((body.messages as Array<{ role: string }>).map((m) => m.role)).toEqual(roles);
+  });
+
+  it.each([NOVA, GPT_OSS])('keeps a %s call without tools unchanged when toolChoice is set', async (modelId) => {
+    bedrockMock.on(InvokeModelCommand).resolves({ body: encode({}) });
+
+    await adapter.generateContent(makeRequest({ modelId }));
+    await adapter.generateContent(makeRequest({ modelId, toolChoice: 'required' }));
+
+    const [before, after] = bedrockMock.commandCalls(InvokeModelCommand).map((call) => call.args[0].input.body);
+    expect(after).toBe(before);
+  });
+
+  it.each([
+    [
+      NOVA,
+      novaBody([
+        { reasoningContent: { reasoningText: { text: '[REDACTED]' } } },
+        { text: 'Let me calculate that.' },
+        { toolUse: { toolUseId: 'call_1', name: 'calculator', input: { expr: '2+2' } } },
+      ]),
+    ],
+    [GPT_OSS, openaiBody({ content: 'Let me calculate that.', tool_calls: [openaiCall('{"expr":"2+2"}')] })],
+  ])('parses a %s tool call into toolCalls with structured arguments', async (modelId, body) => {
+    bedrockMock.on(InvokeModelCommand).resolves({ body });
+
+    const result = await adapter.generateContent(makeRequest({ modelId, tools }));
+
+    expect(result.responseText).toBe('Let me calculate that.');
+    expect(result.toolCalls).toEqual([{ id: 'call_1', name: 'calculator', args: { expr: '2+2' } }]);
+  });
+
+  it.each([
+    ['answers a required tool call with text', 'required' as const, { content: 'Hello!' }],
+    ['calls a tool other than the named one', { type: 'function' as const, name: 'search' }, { content: null, tool_calls: [openaiCall('{}')] }],
+    ['returns malformed tool arguments', 'auto' as const, { content: null, tool_calls: [openaiCall('{"expr":')] }],
+  ])('fails with a content error when GPT-OSS %s', async (_case, toolChoice, message) => {
+    bedrockMock.on(InvokeModelCommand).resolves({ body: openaiBody(message) });
+
+    await expect(
+      adapter.generateContent(makeRequest({ modelId: GPT_OSS, tools, toolChoice }))
+    ).rejects.toBeInstanceOf(ContentBasedRetryableError);
   });
 });

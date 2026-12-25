@@ -476,6 +476,20 @@ describe('handleLlmInvocation', () => {
     });
   });
 
+  it('keeps the tool calls when jsonOutputMode is on and the text beside them is not JSON', async () => {
+    const toolCalls = [{ name: 'get_weather', args: { location: 'Seattle' } }];
+    const responseText = '{greeting" -- "Hello", target "JSON"';
+    stubAdapter({ responseText, toolCalls });
+
+    const result = await handleLlmInvocation(
+      makeLlmStepDef({ customConfig: { jsonOutputMode: true } } as Partial<StepDefinition>),
+      {},
+      makeRuntimeState()
+    );
+
+    expect(result.outputData).toMatchObject({ llm_response: responseText, tool_calls: toolCalls });
+  });
+
   describe('model health circuit breaker', () => {
     const EXCLUSION_THRESHOLD = 5;
     const bedrockStep = (modelId: string) => makeLlmStepDef({ llmProvider: LLMProviderType.AWS_BEDROCK, modelId } as Partial<StepDefinition>);
@@ -512,6 +526,17 @@ describe('handleLlmInvocation', () => {
         vi.fn().mockResolvedValue({ success: false, safetyFlagged: true, errorMessage: 'blocked by safety', provider: LLMProviderType.AWS_BEDROCK, modelUsed: modelId }),
         'blocked by safety'
       );
+
+      const generateContent = stubAdapter({ responseText: 'ok' });
+      const result = await invoke(modelId);
+
+      expect(generateContent).toHaveBeenCalledTimes(1);
+      expect(result.outputData).toMatchObject({ llm_response: 'ok' });
+    });
+
+    it('does not exclude a model after repeated content errors from the adapter', async () => {
+      const modelId = 'openai.breaker-content';
+      await failRepeatedly(modelId, vi.fn().mockRejectedValue(new ContentBasedRetryableError('no tool call')), 'no tool call');
 
       const generateContent = stubAdapter({ responseText: 'ok' });
       const result = await invoke(modelId);

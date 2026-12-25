@@ -361,7 +361,10 @@ export const handleLlmInvocation: StepHandler = async (
         try {
           currentParsedOutput = extractAndParseJson(response.responseText, correlationId);
         } catch (e: any) {
-          if (e instanceof JsonParseError) {
+          if (e instanceof JsonParseError && response.toolCalls?.length) {
+            // Nova and GPT-OSS put reasoning text next to a tool call. The call is the answer, not the text.
+            currentParsedOutput = { llm_response: response.responseText };
+          } else if (e instanceof JsonParseError) {
             log_warn(`LLM response is not valid JSON for ${model.modelId}. Try fallback if available.`, { responseText: response.responseText }, correlationId);
             // Content based error. Do NOT penalize the model health, just try the next fallback.
             const errorLogDetails = {
@@ -378,8 +381,9 @@ export const handleLlmInvocation: StepHandler = async (
             );
             attempts.push({ provider: model.provider, modelId: model.modelId, message: lastError.message });
             continue; // try next model
+          } else {
+            throw e; // unexpected error
           }
-          throw e; // unexpected error
         }
       } else {
         currentParsedOutput = { llm_response: response.responseText };
@@ -405,7 +409,18 @@ export const handleLlmInvocation: StepHandler = async (
         errorDetails: error.details || error.cause,
         provider: model.provider
       }, correlationId);
-      if (isRetryableError(error)) recordModelFailure(model.provider, model.modelId);
+      if (error instanceof ContentBasedRetryableError) {
+        // A bad answer is not an unhealthy model, the same as the JSON parse failure above.
+        if (error.details?.logDetails) {
+          Object.assign(error.details.logDetails, {
+            llmPrompt: finalPrompt,
+            templateContextMappingResult: finalTemplateContextForLog,
+            _templateContextMappingEvents: templateMappingEvents,
+          });
+        }
+      } else if (isRetryableError(error)) {
+        recordModelFailure(model.provider, model.modelId);
+      }
       lastError = error;
       attempts.push({ provider: model.provider, modelId: model.modelId, message: error?.message ?? String(error), status: extractHttpStatusCode(error) });
       continue;

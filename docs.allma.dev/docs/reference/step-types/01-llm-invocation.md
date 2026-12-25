@@ -35,7 +35,7 @@ It also supports **multimodal (vision) input**: you can attach images and PDFs t
 
 #### Fallbacks and Model Health
 
-A model that fails repeatedly with invocation errors (throttling, 5xx responses, timeouts) is skipped for a few minutes by every flow that runs in the same warm Lambda instance, and the step moves straight to its next fallback. Configuration errors (for example a built-in tool declared on `AWS_BEDROCK`, or an unsupported Bedrock model provider), permission errors and safety blocks still fail the attempt and move to the next fallback, but they do not count toward the model's health, so one misconfigured flow cannot take a model out of service for other flows. If every model fails, the step fails with the last model's error type, and its message lists every model's failure in order, primary first, with the provider, model ID, HTTP status when known, and error message. Configuration and permission errors are permanent, so `onError.retries` does not retry them.
+A model that fails repeatedly with invocation errors (throttling, 5xx responses, timeouts) is skipped for a few minutes by every flow that runs in the same warm Lambda instance, and the step moves straight to its next fallback. Configuration errors (for example a built-in tool declared on `AWS_BEDROCK`, or an unsupported Bedrock model provider), permission errors and safety blocks still fail the attempt and move to the next fallback, but they do not count toward the model's health, so one misconfigured flow cannot take a model out of service for other flows. An unusable model answer (invalid JSON, or a missing required tool call) also does not count. If every model fails, the step fails with the last model's error type, and its message lists every model's failure in order, primary first, with the provider, model ID, HTTP status when known, and error message. Configuration and permission errors are permanent, so `onError.retries` does not retry them.
 
 ---
 
@@ -228,6 +228,20 @@ When the model decides to call one or more functions, the requested tool calls a
   - `"none"`: Disables tool calling even if tools are provided.
   - `"required"`: Forces the model to call at least one tool.
   - `{ "type": "function", "name": "func_name" }`: Forces invocation of a specific function.
+
+**Tool choice on AWS Bedrock.** Function tools work on every supported Bedrock family, and `tool_calls` has the same shape for all of them. Two families do not support every `toolChoice` value natively:
+
+| Model family | `auto` | `none` | `required` and a named function |
+| ------------ | ------ | ------ | ------------------------------ |
+| Anthropic Claude | Native | Native | Native |
+| Amazon Nova | Native | The tools are not sent, because Nova has no `none` value | Native |
+| OpenAI GPT-OSS | Native | The tools are not sent, because the model can ignore `none` | Bedrock does not enforce the value. Allma also instructs the model to call the tool, and sends only the named tool when you name one. If the model still calls no tool, the model call fails with a content error. |
+
+The step moves to its next fallback after a content error. If the last model also fails with a content error, `onError.retryOnContentError` applies. Invalid JSON in the arguments of a GPT-OSS tool call causes the same error.
+
+At the top level of a tool schema, Amazon Nova supports only `type` (which must be `object`), `properties` and `required`. Allma removes `$schema` and `additionalProperties` there. It sends other keywords, such as `$defs`, unchanged, and Nova can reject them.
+
+A model can return reasoning text next to a tool call. If `jsonOutputMode` is on, the step still parses that text as JSON, and repairs it when possible. If the parse fails, the step returns the text in `llm_response`. The tool calls are kept in both cases, so read `tool_calls` and do not depend on the parsed text.
 
 #### Examples
 

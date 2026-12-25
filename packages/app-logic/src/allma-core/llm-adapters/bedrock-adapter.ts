@@ -4,12 +4,14 @@ import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedroc
 // https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html
 
 import {
+    ContentBasedRetryableError,
     LLMProviderType,
     LlmMediaContent,
     LlmMediaKind,
     LlmProviderAdapter,
     LlmGenerationRequest,
     LlmGenerationResponse,
+    LlmFunctionTool,
     LlmToolCallRequest,
     PermanentStepError,
     TransientStepError
@@ -221,6 +223,25 @@ export class BedrockAdapter implements LlmProviderAdapter {
         if (sampling.temperature !== undefined) payload.inferenceConfig.temperature = sampling.temperature;
         if (sampling.topP !== undefined) payload.inferenceConfig.topP = sampling.topP;
 
+        const { toolChoice } = request;
+        const tools = this.getCallableTools(request);
+        if (tools.length > 0) {
+            payload.toolConfig = {
+                tools: tools.map(({ name, description, parameters }) => {
+                    // Nova supports only type, properties and required at the top level. These two carry no argument data.
+                    const { $schema: _schema, additionalProperties: _additional, ...json } = parameters;
+                    return { toolSpec: { name, description, inputSchema: { json } } };
+                }),
+            };
+            if (toolChoice === 'auto') {
+                payload.toolConfig.toolChoice = { auto: {} };
+            } else if (toolChoice === 'required') {
+                payload.toolConfig.toolChoice = { any: {} };
+            } else if (typeof toolChoice === 'object') {
+                payload.toolConfig.toolChoice = { tool: { name: toolChoice.name } };
+            }
+        }
+
         return JSON.stringify(payload);
     }
 
@@ -228,17 +249,29 @@ export class BedrockAdapter implements LlmProviderAdapter {
      * Parses the response from an Amazon Titan Text ("Nova") model on Bedrock.
      * This handles the modern conversational response format.
      * @param responseBody - The parsed JSON object from the Bedrock API response.
-     * @returns An object with the extracted responseText and tokenUsage. [1, 2]
+     * @returns An object with the extracted responseText, tokenUsage, and optional toolCalls. [1, 2]
      */
-    private parseAmazonResponse(responseBody: any): { responseText: string; tokenUsage: { inputTokens: number; outputTokens: number } } {
-        // The response text is nested inside the 'output' object.
-        const responseText = responseBody.output?.message?.content?.[0]?.text ?? '';
+    private parseAmazonResponse(responseBody: any): {
+        responseText: string;
+        tokenUsage: { inputTokens: number; outputTokens: number };
+        toolCalls?: LlmToolCallRequest[];
+    } {
+        // The content blocks (text, toolUse, reasoningContent) are nested inside the 'output' object, in any order.
+        const contentBlocks: any[] = responseBody.output?.message?.content ?? [];
+        const responseText = contentBlocks.map((block) => block.text ?? '').join('');
+        const toolCalls: LlmToolCallRequest[] = contentBlocks
+            .filter((block) => block.toolUse)
+            .map(({ toolUse }) => ({
+                ...(toolUse.toolUseId && { id: toolUse.toolUseId }),
+                name: toolUse.name,
+                args: toolUse.input ?? {},
+            }));
         // Token metrics are in the top-level 'usage' object.
         const tokenUsage = {
             inputTokens: responseBody.usage?.inputTokens ?? 0,
             outputTokens: responseBody.usage?.outputTokens ?? 0,
         };
-        return { responseText, tokenUsage };
+        return { responseText, tokenUsage, toolCalls };
     }
 
     /**
@@ -259,26 +292,83 @@ export class BedrockAdapter implements LlmProviderAdapter {
         if (sampling.temperature !== undefined) payload.temperature = sampling.temperature;
         if (sampling.topP !== undefined) payload.top_p = sampling.topP;
 
+        const { toolChoice } = request;
+        const tools = this.getCallableTools(request);
+        if (tools.length > 0) {
+            const namedTool = typeof toolChoice === 'object' ? toolChoice.name : undefined;
+            payload.tools = tools
+                .filter((tool) => namedTool === undefined || tool.name === namedTool)
+                .map(({ name, description, parameters }) => ({
+                    type: 'function',
+                    function: { name, description, parameters },
+                }));
+            if (toolChoice) {
+                payload.tool_choice = namedTool === undefined ? toolChoice : { type: 'function', function: { name: namedTool } };
+            }
+            // Bedrock validates tool_choice for GPT-OSS but does not enforce it, on InvokeModel or Converse
+            // (observed 2026-12-25). The instruction, and the single declared tool for a named choice, do the work.
+            if (this.isToolCallForced(request)) {
+                const target = namedTool === undefined ? 'at least one of the provided functions' : `the function "${namedTool}"`;
+                payload.messages.unshift({
+                    role: 'developer',
+                    content: `You must respond by calling ${target}. Do not answer with text only.`,
+                });
+            }
+        }
+
         return JSON.stringify(payload);
     }
 
     /**
      * Parses the response from an OpenAI model on Bedrock.
      * @param responseBody - The parsed JSON object from the Bedrock API response.
-     * @returns An object with the extracted responseText and tokenUsage.
+     * @returns An object with the extracted responseText, tokenUsage, and optional toolCalls.
      */
-    private parseOpenaiResponse(responseBody: any): { responseText: string; tokenUsage: { inputTokens: number; outputTokens: number } } {
-        const responseText = responseBody.choices?.[0]?.message?.content ?? '';
+    private parseOpenaiResponse(responseBody: any): {
+        responseText: string;
+        tokenUsage: { inputTokens: number; outputTokens: number };
+        toolCalls?: LlmToolCallRequest[];
+    } {
+        const message = responseBody.choices?.[0]?.message;
+        const responseText = message?.content ?? '';
         const tokenUsage = {
             inputTokens: responseBody.usage?.prompt_tokens ?? 0,
             outputTokens: responseBody.usage?.completion_tokens ?? 0,
         };
-        return { responseText, tokenUsage };
+        const toolCalls: LlmToolCallRequest[] = (message?.tool_calls ?? []).map((call: any) => {
+            try {
+                return {
+                    ...(call.id && { id: call.id }),
+                    name: call.function.name,
+                    args: JSON.parse(call.function.arguments || '{}'),
+                };
+            } catch (error: any) {
+                throw new ContentBasedRetryableError(
+                    `Bedrock model returned a call to tool '${call.function?.name}' whose arguments are not valid JSON: ${error.message}`,
+                    { logDetails: { tokenUsage, llmRawResponse: `${responseText}${call.function?.arguments ?? ''}` } },
+                    error
+                );
+            }
+        });
+        return { responseText, tokenUsage, toolCalls };
     }
 
+    /**
+     * The function tools the model may call. Nova has no 'none' tool choice and GPT-OSS does not enforce it,
+     * so for these families 'none' means that no tool is declared.
+     */
+    private getCallableTools(request: LlmGenerationRequest): LlmFunctionTool[] {
+        if (request.toolChoice === 'none') return [];
+        return (request.tools ?? []).filter((tool): tool is LlmFunctionTool => tool.type === 'function');
+    }
 
-    // No Bedrock model family is wired for provider-side tools, and the Amazon/OpenAI builders ignore
-    // request.tools entirely, so a built-in tool must fail here or it silently does nothing.
+    private isToolCallForced(request: LlmGenerationRequest): boolean {
+        return this.getCallableTools(request).length > 0
+            && (request.toolChoice === 'required' || typeof request.toolChoice === 'object');
+    }
+
+    // No Bedrock model family is wired for provider-side tools, so a built-in tool must fail here
+    // or it silently does nothing.
     private assertNoBuiltInTools(request: LlmGenerationRequest): void {
         const builtInTypes = (request.tools ?? []).filter((tool) => tool.type !== 'function').map((tool) => `'${tool.type}'`);
         if (builtInTypes.length > 0) {
@@ -354,6 +444,16 @@ export class BedrockAdapter implements LlmProviderAdapter {
 
             const { responseText, tokenUsage, toolCalls } = responseParser(responseBody);
 
+            if (provider === 'openai' && this.isToolCallForced(request)) {
+                const namedTool = typeof request.toolChoice === 'object' ? request.toolChoice.name : undefined;
+                if (!toolCalls?.some((call) => namedTool === undefined || call.name === namedTool)) {
+                    throw new ContentBasedRetryableError(
+                        `Bedrock model '${modelId}' did not return the tool call that toolChoice requires.`,
+                        { logDetails: { tokenUsage, llmRawResponse: responseText } }
+                    );
+                }
+            }
+
             return {
                 success: true,
                 provider: LLMProviderType.AWS_BEDROCK,
@@ -364,6 +464,8 @@ export class BedrockAdapter implements LlmProviderAdapter {
             };
         } catch (error: any) {
             log_error('Error invoking Bedrock model', { modelId, errorName: error.name, errorMessage: error.message }, correlationId);
+
+            if (error instanceof ContentBasedRetryableError) throw error;
 
             let finalError: Error;
             switch (error.name) {
