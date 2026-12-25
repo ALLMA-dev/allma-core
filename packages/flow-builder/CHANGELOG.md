@@ -1,5 +1,19 @@
 # @allma/flow-builder
 
+## 0.4.0
+
+### Minor Changes
+
+- a190662: Add two `DATA_TRANSFORMATION` modules. `system/list-append` appends one or more items to an array and creates it when it is unset. `system/counter-increment` adds a step to a number and starts an unset counter from `start`. The flow builder exports them as `listAppend` and `counterIncrement`.
+- e502b9d: A flow can declare what happens when a transition limit is reached. Set `onMaxTransitions` on a transition or a step, or `defaultNextOnMaxTransitions` for the default transition, to `GO_TO_STEP`, `END_PATH` or `FAIL`. Without it, the step fails at the limit as before. The flow builder, `eject` and the visual editor support the new fields, and the execution log shows the exit that was taken.
+
+### Patch Changes
+
+- Updated dependencies [a190662]
+- Updated dependencies [bbd0696]
+- Updated dependencies [e502b9d]
+  - @allma/core-types@2.3.0
+
 ## 0.3.1
 
 ### Patch Changes
