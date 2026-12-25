@@ -1,4 +1,5 @@
 version: 2
+# A dependency joins the first group that it matches, so `react` stays above `minor-and-patch`.
 updates:
   - package-ecosystem: "npm"
     directory: "/"
@@ -6,18 +7,43 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
       aws-sdk:
         patterns:
           - "@aws-sdk/*"
+        update-types:
+          - "major"
       aws-cdk:
         patterns:
           - "aws-cdk*"
           - "@aws-cdk/*"
           - "cdk-nag"
+        update-types:
+          - "major"
       langchain:
         patterns:
           - "@langchain/*"
           - "langchain"
+        update-types:
+          - "major"
+    ignore:
+      # The newest eslint-plugin-react (7.37.5) crashes on eslint 10: contextOrFilename.getFilename is not a function.
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint 8 refuses to load on typescript 7; it supports only typescript <6.1.
+      - dependency-name: "typescript"
+        versions: [">=7"]
 
   - package-ecosystem: "npm"
     directory: "/allma.cdk"
@@ -25,10 +51,19 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
       aws-cdk:
         patterns:
           - "aws-cdk*"
           - "@aws-cdk/*"
+          - "cdk-nag"
+        update-types:
+          - "major"
 
   - package-ecosystem: "npm"
     directory: "/docs.allma.dev"
@@ -36,11 +71,33 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
       docusaurus:
         patterns:
           - "@docusaurus/*"
+        update-types:
+          - "major"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    ignore:
+      # v2 needs @changesets/cli 3 (this repo has 2) and no longer writes .npmrc from NPM_TOKEN, so the npm publish would fail.
+      - dependency-name: "changesets/action"
+        update-types: ["version-update:semver-major"]
