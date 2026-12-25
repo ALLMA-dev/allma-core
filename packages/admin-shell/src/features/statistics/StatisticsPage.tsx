@@ -63,6 +63,8 @@ export function StatisticsPage() {
     );
   }, [data]);
 
+  const hasCacheCounts = (data?.last7Days.byStepType ?? []).some((b) => b.cachedInputTokens !== undefined);
+
   const fails7d = (data?.last7Days.byStepType ?? []).reduce((sum, b) => sum + b.failCount, 0);
 
   const flowRows = (data?.last7Days.byFlow ?? []).map((flow) => (
@@ -106,7 +108,7 @@ export function StatisticsPage() {
             <StatCard title="Steps (7d)" value={data.last7Days.totalSteps} icon={<IconClock />} />
             <StatCard title="Failures (7d)" value={fails7d} icon={<IconX />} color={fails7d > 0 ? 'red.6' : undefined} />
             <StatCard title="Tokens (7d) in / out" value={`${tokens7d.input} / ${tokens7d.output}`} icon={<IconCoin />} />
-            <StatCard title="Cache tokens (7d) read / write" value={`${tokens7d.cacheRead} / ${tokens7d.cacheWrite}`} icon={<IconCoin />} />
+            <StatCard title="Cache tokens (7d) read / write" value={hasCacheCounts ? `${tokens7d.cacheRead} / ${tokens7d.cacheWrite}` : 'N/A'} icon={<IconCoin />} />
           </SimpleGrid>
 
           <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="xl" mb="xl">

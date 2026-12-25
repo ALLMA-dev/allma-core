@@ -71,6 +71,22 @@ describe('getStepStats', () => {
     expect(llm(stats.last24Hours)).toMatchObject({ count: 1, cachedInputTokens: 0, cacheWriteInputTokens: 0 });
   });
 
+  it('returns the statistics without cache counts while the cache usage index is not queryable', async () => {
+    ddbMock
+      .on(QueryCommand, { IndexName: 'GSI_StepStats_ByTime' })
+      .resolves({ Items: records })
+      .on(QueryCommand, { IndexName: 'GSI_StepStats_ByCacheUsage' })
+      .rejects(Object.assign(new Error('Cannot read from backfilling global secondary index'), { name: 'ValidationException' }));
+
+    const stats = await getStepStats();
+    const llm = stats.last7Days.byStepType.find((b) => b.stepType === 'LLM_INVOCATION');
+
+    expect(stats.last7Days.totalSteps).toBe(4);
+    expect(llm).toMatchObject({ count: 2, inputTokens: 300, outputTokens: 130 });
+    expect(llm?.cachedInputTokens).toBeUndefined();
+    expect(llm?.cacheWriteInputTokens).toBeUndefined();
+  });
+
   it('groups by flow with nested per-step-type detail', async () => {
     const stats = await getStepStats();
     const byFlow = Object.fromEntries(stats.last7Days.byFlow.map((f) => [f.flowDefinitionId, f]));

@@ -9,6 +9,7 @@ import {
     FlowStepBucket,
     StepTimeBucket,
 } from '@allma/core-types';
+import { log_warn } from '@allma/core-sdk';
 import { subDays, subHours } from 'date-fns';
 
 const ddbDocClient = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -90,14 +91,32 @@ const queryRecordsByTime = async <T>(
 
 const recordKey = (r: CacheUsageRecord): string => `${r.flowExecutionId}|${r.eventTimestamp_stepInstanceId_attempt}`;
 
+/**
+ * A deployment can update this Lambda before DynamoDB finishes the index. Until then a Query on it
+ * fails with a ValidationException, and the statistics must still load.
+ */
+const queryCacheUsage = async (startTime: string, endTime: string): Promise<CacheUsageRecord[] | undefined> => {
+    try {
+        return await queryRecordsByTime<CacheUsageRecord>(CACHE_USAGE_INDEX, startTime, endTime);
+    } catch (error) {
+        if (!(error instanceof Error) || error.name !== 'ValidationException') throw error;
+        log_warn('The cache usage index is not queryable; returning statistics without cache counts.', {
+            index: CACHE_USAGE_INDEX.name,
+            error: error.message,
+        });
+        return undefined;
+    }
+};
+
 /** Reads the step records of the window and adds the cache counts from the sparse index. */
 const queryStepRecords = async (startTime: string, endTime: string): Promise<StepRecord[]> => {
     const [records, cacheRecords] = await Promise.all([
         queryRecordsByTime<StepRecord>(STEPS_INDEX, startTime, endTime),
-        queryRecordsByTime<CacheUsageRecord>(CACHE_USAGE_INDEX, startTime, endTime),
+        queryCacheUsage(startTime, endTime),
     ]);
+    if (!cacheRecords) return records;
     const cacheByKey = new Map(cacheRecords.map((r) => [recordKey(r), r]));
-    return records.map((r) => ({ ...r, ...cacheByKey.get(recordKey(r)) }));
+    return records.map((r) => ({ cachedInputTokens: 0, cacheWriteInputTokens: 0, ...r, ...cacheByKey.get(recordKey(r)) }));
 };
 
 /** Keeps only terminal events that match the optional step-type / flow filters. */
@@ -120,8 +139,9 @@ interface Accumulator {
     durationCount: number;
     inputTokens: number;
     outputTokens: number;
-    cachedInputTokens: number;
-    cacheWriteInputTokens: number;
+    /** Undefined when the cache counts could not be read. */
+    cachedInputTokens?: number;
+    cacheWriteInputTokens?: number;
 }
 
 const newAccumulator = (): Accumulator => ({
@@ -131,8 +151,6 @@ const newAccumulator = (): Accumulator => ({
     durationCount: 0,
     inputTokens: 0,
     outputTokens: 0,
-    cachedInputTokens: 0,
-    cacheWriteInputTokens: 0,
 });
 
 const accumulate = (acc: Accumulator, r: StepRecord): void => {
@@ -144,8 +162,8 @@ const accumulate = (acc: Accumulator, r: StepRecord): void => {
     }
     if (typeof r.inputTokens === 'number') acc.inputTokens += r.inputTokens;
     if (typeof r.outputTokens === 'number') acc.outputTokens += r.outputTokens;
-    if (typeof r.cachedInputTokens === 'number') acc.cachedInputTokens += r.cachedInputTokens;
-    if (typeof r.cacheWriteInputTokens === 'number') acc.cacheWriteInputTokens += r.cacheWriteInputTokens;
+    if (typeof r.cachedInputTokens === 'number') acc.cachedInputTokens = (acc.cachedInputTokens ?? 0) + r.cachedInputTokens;
+    if (typeof r.cacheWriteInputTokens === 'number') acc.cacheWriteInputTokens = (acc.cacheWriteInputTokens ?? 0) + r.cacheWriteInputTokens;
 };
 
 const toStepTypeBucket = (stepType: string, acc: Accumulator): StepTypeBucket => ({
