@@ -60,12 +60,13 @@ Config setters available on every step (before or during wiring): `.displayName`
   `customLambdaInvoke`, `parallelForkManager`, `startSubFlow`, `startFlowExecution`,
   `noOp`, `endFlow`, `waitForExternalEvent`, `pollExternalApi`, `sqsSend`,
   `snsPublish`, `emailSend`, `emailStartPoint`, `scheduleStartPoint`, `fileDownload`.
-- **16 typed module wrappers**, one per registered system module — config typed
+- **18 typed module wrappers**, one per registered system module — config typed
   from `SYSTEM_MODULE_CONFIG_SCHEMAS`: `s3DataLoad`, `dynamoDataLoad`,
   `ddbQueryToS3Manifest`, `s3ListFiles`, `sqsGetQueueAttributes`,
   `sqsReceiveMessages`, `s3DataSave`, `dynamoUpdateItem`, `dynamoQueryAndUpdate`,
   `arrayAggregator`, `composeObjectFromInput`, `dateTimeCalculator`, `flattenArray`,
-  `generateArray`, `joinData`, `generateUuid`.
+  `generateArray`, `joinData`, `generateUuid`,
+  `listAppend`, `counterIncrement`.
 - **4 generic escape hatches** for any other module: `dataLoad`, `dataSave`,
   `dataTransform`, `customLogic` — `{ moduleIdentifier, customConfig }`.
 

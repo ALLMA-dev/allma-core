@@ -110,3 +110,28 @@ export const GenerateUuidCustomConfigSchema = z.object({
   suffix: z.string().optional().default(''),
 });
 export type GenerateUuidCustomConfig = z.infer<typeof GenerateUuidCustomConfigSchema>;
+
+/** Config for `system/list-append`: append one or more items to an array, creating it when absent. */
+export const ListAppendCustomConfigSchema = z
+  .object({
+    list: z.any().optional().describe('The array to append to. Absent or null means "start a new array".'),
+    item: z.any().optional().describe('A single item to append.'),
+    items: z
+      .array(z.any().refine((entry) => entry !== undefined, 'An entry of `items` did not resolve to a value.'))
+      .optional()
+      .describe('Several items to append, in order.'),
+    maxLength: z.number().int().positive().optional().describe('Keep only the newest N entries in the result.'),
+  })
+  .refine((data) => (data.item !== undefined) !== (data.items !== undefined), {
+    message: 'Provide exactly one of `item` or `items`.',
+    path: ['item'],
+  });
+export type ListAppendCustomConfig = z.infer<typeof ListAppendCustomConfigSchema>;
+
+/** Config for `system/counter-increment`: add a step to a number, starting from `start` when it is unset. */
+export const CounterIncrementCustomConfigSchema = z.object({
+  value: z.any().optional().describe('The current counter value. Absent, null or blank means "start from `start`".'),
+  by: z.number().default(1).describe('Amount to add. May be negative to count down.'),
+  start: z.number().default(0).describe('The value an unset counter is assumed to hold.'),
+});
+export type CounterIncrementCustomConfig = z.infer<typeof CounterIncrementCustomConfigSchema>;

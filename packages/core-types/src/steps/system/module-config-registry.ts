@@ -16,6 +16,8 @@ import {
   GenerateArrayCustomConfigSchema,
   JoinDataCustomConfigSchema,
   GenerateUuidCustomConfigSchema,
+  ListAppendCustomConfigSchema,
+  CounterIncrementCustomConfigSchema,
 } from './data-transformers.js';
 
 /**
@@ -62,6 +64,8 @@ export const SYSTEM_MODULE_CONFIG_SCHEMAS = {
   [SystemModuleIdentifiers.GENERATE_ARRAY]: GenerateArrayCustomConfigSchema,
   [SystemModuleIdentifiers.JOIN_DATA]: JoinDataCustomConfigSchema,
   [SystemModuleIdentifiers.GENERATE_UUID]: GenerateUuidCustomConfigSchema,
+  [SystemModuleIdentifiers.LIST_APPEND]: ListAppendCustomConfigSchema,
+  [SystemModuleIdentifiers.COUNTER_INCREMENT]: CounterIncrementCustomConfigSchema,
 } satisfies Partial<Record<SystemModuleIdentifier, z.ZodTypeAny>>;
 
 /**

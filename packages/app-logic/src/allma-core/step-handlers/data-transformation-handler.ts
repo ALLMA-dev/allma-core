@@ -15,6 +15,8 @@ import { executeFlattenArrayTransformer } from '../data-transformers/flatten-arr
 import { executeDateTimeCalculator } from '../data-transformers/date-time-calculator.js';
 import { executeJoinDataTransformer } from '../data-transformers/join-data-transformer.js';
 import { executeGenerateUuidTransformer } from '../data-transformers/generate-uuid-transformer.js';
+import { executeListAppendTransformer } from '../data-transformers/list-append-transformer.js';
+import { executeCounterIncrementTransformer } from '../data-transformers/counter-increment-transformer.js';
 import { renderNestedTemplates } from '../../allma-core/utils/template-renderer.js';
 
 const dataTransformationModuleRegistry = SYSTEM_STEP_DEFINITIONS
@@ -41,6 +43,12 @@ const dataTransformationModuleRegistry = SYSTEM_STEP_DEFINITIONS
         break;
       case SystemModuleIdentifiers.GENERATE_UUID:
         acc[def.moduleIdentifier] = executeGenerateUuidTransformer;
+        break;
+      case SystemModuleIdentifiers.LIST_APPEND:
+        acc[def.moduleIdentifier] = executeListAppendTransformer;
+        break;
+      case SystemModuleIdentifiers.COUNTER_INCREMENT:
+        acc[def.moduleIdentifier] = executeCounterIncrementTransformer;
         break;
     }
     return acc;

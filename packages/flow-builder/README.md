@@ -49,12 +49,13 @@ fully typed — there is **no string-ref escape hatch** to drift out of sync.
   `waitForExternalEvent`, `pollExternalApi`, `sqsSend`, `snsPublish`,
   `emailSend`, `emailStartPoint`, `scheduleStartPoint`, `fileDownload`. Each
   factory's config is typed from its **own leaf payload schema**.
-- **16 typed module wrappers**, one per registered system module (config typed
+- **18 typed module wrappers**, one per registered system module (config typed
   from `SYSTEM_MODULE_CONFIG_SCHEMAS`): `s3DataLoad`, `dynamoDataLoad`,
   `ddbQueryToS3Manifest`, `s3ListFiles`, `sqsGetQueueAttributes`,
   `sqsReceiveMessages`, `s3DataSave`, `dynamoUpdateItem`, `dynamoQueryAndUpdate`,
   `arrayAggregator`, `composeObjectFromInput`, `dateTimeCalculator`,
-  `flattenArray`, `generateArray`, `joinData`, `generateUuid`.
+  `flattenArray`, `generateArray`, `joinData`, `generateUuid`,
+  `listAppend`, `counterIncrement`.
 - **4 generic escape hatches** for any other (e.g. consumer-defined) module:
   `dataLoad`, `dataSave`, `dataTransform`, `customLogic` — `{ moduleIdentifier,
   customConfig }`, with `customConfig` left opaque.
