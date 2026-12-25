@@ -440,7 +440,9 @@ Dated by the commit where the decision landed in code, or where the written desi
 - 2026-04-19 A step's mapped output stays the **pure step output** — step input is deliberately not
   merged in, to stop context snowballing through the payload. (`158466b`)
 - 2026-04-22 Flow transitions are bounded by explicit transition limits, so a mis-wired loop
-  terminates instead of running forever. (`64d0c00`)
+  terminates instead of running forever. (`64d0c00`) An author can declare the outcome at a limit;
+  every caller continues at the step that `enforceTransitionLimits` returns, and an exit never
+  resets a count.
 - 2026-06-21 Platform behaviour is documented under `docs.allma.dev/docs/`, and a behaviour change
   updates its page in the same PR. (`cf5bef3`)
 - 2026-06-21 Tests are **hermetic by default with a thin live-AWS smoke layer** — AWS clients are

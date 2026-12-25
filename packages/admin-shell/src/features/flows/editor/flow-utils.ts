@@ -1,4 +1,4 @@
-import { type FlowDefinition, type StepInstance, StepType, BranchDefinition } from '@allma/core-types';
+import { type FlowDefinition, type StepInstance, type TransitionLimitOutcome, StepType, BranchDefinition } from '@allma/core-types';
 import { Position, type XYPosition } from 'reactflow';
 import Dagre from 'dagre';
 import { LARGE_ARROW_MARKER } from './constants.js';
@@ -9,6 +9,55 @@ dagreGraph.setDefaultEdgeLabel(() => ({}));
 
 const nodeWidth = 250;
 const nodeHeight = 115; // Increased height to accommodate more info
+
+/** The distinct steps that `step` continues at when one of its transition limits is reached. */
+export const getLimitExitTargets = (step: StepInstance): string[] => {
+    const outcomes = [
+        step.onMaxTransitions,
+        step.defaultNextStepInstanceId ? step.defaultNextOnMaxTransitions : undefined,
+        ...(step.transitions ?? []).map(t => t.onMaxTransitions),
+    ];
+    return [...new Set(outcomes.flatMap(o => (o?.behavior === 'GO_TO_STEP' ? [o.nextStepInstanceId] : [])))];
+};
+
+/** Rewrites each limit exit target of `step`. A target mapped to `undefined` removes its limit exit. */
+export const retargetLimitExits = (step: StepInstance, retarget: (targetId: string) => string | undefined): StepInstance => {
+    let changed = false;
+    const apply = (outcome: TransitionLimitOutcome | undefined): TransitionLimitOutcome | undefined => {
+        if (outcome?.behavior !== 'GO_TO_STEP') return outcome;
+        const nextStepInstanceId = retarget(outcome.nextStepInstanceId);
+        if (nextStepInstanceId === outcome.nextStepInstanceId) return outcome;
+        changed = true;
+        return nextStepInstanceId ? { ...outcome, nextStepInstanceId } : undefined;
+    };
+    const retargeted = {
+        ...step,
+        onMaxTransitions: apply(step.onMaxTransitions),
+        defaultNextOnMaxTransitions: apply(step.defaultNextOnMaxTransitions),
+        transitions: step.transitions?.map(t => ({ ...t, onMaxTransitions: apply(t.onMaxTransitions) })),
+    };
+    return changed ? retargeted : step;
+};
+
+export const createLimitExitEdge = (source: string, target: string): AllmaTransitionEdge => ({
+    id: `e-${source}-limit-${target}`,
+    source,
+    target,
+    type: 'conditionalEdge',
+    markerEnd: LARGE_ARROW_MARKER,
+    data: { edgeType: 'limit' },
+});
+
+/** Makes the drawn limit edges of `source` match its limit exits. */
+export const syncLimitExitEdges = (edges: AllmaTransitionEdge[], source: string, step: StepInstance): AllmaTransitionEdge[] => {
+    const isLimitEdge = (edge: AllmaTransitionEdge) => edge.source === source && edge.data?.edgeType === 'limit';
+    const targets = getLimitExitTargets(step);
+    const drawn = new Set(edges.filter(isLimitEdge).map(edge => edge.target));
+    return [
+        ...edges.filter(edge => !isLimitEdge(edge) || targets.includes(edge.target)),
+        ...targets.filter(id => !drawn.has(id)).map(id => createLimitExitEdge(source, id)),
+    ];
+};
 
 /**
  * Traverses the flow definition to identify all steps that are part of a parallel branch.
@@ -46,6 +95,7 @@ const findBranchSteps = (steps: Record<string, StepInstance>): Map<string, { for
                                     queue.push(currentStepConfig.defaultNextStepInstanceId);
                                 }
                                 currentStepConfig.transitions?.forEach((t: { nextStepInstanceId: string }) => queue.push(t.nextStepInstanceId));
+                                queue.push(...getLimitExitTargets(currentStepConfig));
                             }
                         }
                     }
@@ -130,6 +180,8 @@ export const flowDefinitionToElements = (flow: FlowDefinition): { flow: FlowDefi
       });
     });
     
+    getLimitExitTargets(step).forEach(target => edges.push(createLimitExitEdge(stepKey, target)));
+
     // Error handling transition
     if (step.onError?.fallbackStepInstanceId) {
         edges.push({

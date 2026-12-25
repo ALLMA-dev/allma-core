@@ -143,7 +143,7 @@ export const STEP_SCHEMA_EXCLUDED_FIELDS = new Set([
     'displayName', // This is special-cased as the node's label
     
     // These are handled in dedicated UI components within the editor panel
-    'inputMappings', 'outputMappings', 'defaultNextStepInstanceId', 'transitions', 'onError', 'literals',
+    'inputMappings', 'outputMappings', 'defaultNextStepInstanceId', 'defaultNextMaxTransitions', 'defaultNextOnMaxTransitions', 'onMaxTransitions', 'transitions', 'onError', 'literals',
     'llmProvider', // Special-cased in the renderer
     'mcpConnectionId', 
     'toolName',

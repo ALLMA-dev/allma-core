@@ -5,7 +5,6 @@ import ReactFlow, {
   MiniMap,
   useReactFlow,
   Node,
-  Edge,
   useOnSelectionChange,
   OnConnectStartParams,
   Connection,
@@ -38,6 +37,7 @@ export function FlowCanvas({ onNodeClick, onEdgeClick, onPaneClick, onNodeDouble
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const reactFlowInstance = useReactFlow();
   const connectionStartParams = useRef<OnConnectStartParams | null>(null);
+  const isEdgeUpdate = useRef(false);
   
   const nodes = useFlowEditorStore((state) => state.nodes);
   const edges = useFlowEditorStore((state) => state.edges);
@@ -45,6 +45,7 @@ export function FlowCanvas({ onNodeClick, onEdgeClick, onPaneClick, onNodeDouble
   const onNodesChange = useFlowEditorStore((state) => state.onNodesChange);
   const onEdgesChange = useFlowEditorStore((state) => state.onEdgesChange);
   const onConnect = useFlowEditorStore((state) => state.onConnect);
+  const onEdgeUpdate = useFlowEditorStore((state) => state.onEdgeUpdate);
   const onNodesDelete = useFlowEditorStore((state) => state.onNodesDelete);
   const addNode = useFlowEditorStore((state) => state.addNode);
   const setStartNode = useFlowEditorStore((state) => state.setStartNode);
@@ -127,6 +128,8 @@ export function FlowCanvas({ onNodeClick, onEdgeClick, onPaneClick, onNodeDouble
   }, []);
   
   const onConnectEnd = useCallback((event: MouseEvent | TouchEvent) => {
+    // React Flow also reports the drag of an existing edge here; onEdgeUpdate handles that.
+    if (isEdgeUpdate.current) return;
     const startParams = connectionStartParams.current;
     if (!startParams || !startParams.nodeId) return;
     
@@ -175,11 +178,6 @@ export function FlowCanvas({ onNodeClick, onEdgeClick, onPaneClick, onNodeDouble
     }
   }, [reactFlowInstance, onConnect]);
 
-  const onEdgeUpdate = useCallback((oldEdge: Edge, newConnection: Connection) => {
-    onEdgesChange([{ type: 'remove', id: oldEdge.id }]);
-    onConnect(newConnection);
-  }, [onConnect, onEdgesChange]);
-
   const handleNodeContextMenu = useCallback((event: React.MouseEvent, node: Node) => {
     event.preventDefault();
     if (isReadOnly) return;
@@ -207,6 +205,8 @@ export function FlowCanvas({ onNodeClick, onEdgeClick, onPaneClick, onNodeDouble
         onConnectStart={onConnectStart}
         onConnectEnd={onConnectEnd}
         onEdgeUpdate={onEdgeUpdate}
+        onEdgeUpdateStart={() => { isEdgeUpdate.current = true; }}
+        onEdgeUpdateEnd={() => { isEdgeUpdate.current = false; }}
         onNodeDoubleClick={handleNodeDoubleClick}
         onNodesDelete={onNodesDelete}
         onDragOver={onDragOver}

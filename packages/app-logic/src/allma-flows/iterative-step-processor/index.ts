@@ -45,6 +45,42 @@ const resolveStepInstance = (flowDef: FlowDefinition, runtimeState: FlowRuntimeS
 };
 
 /**
+ * Moves on from a step whose own log record, if any, was written before its transition resolved.
+ * A limit exit gets a record here, because no other record of the step can show it.
+ */
+const advanceFromCompletedStep = async (
+    stepInstance: StepInstance,
+    runtimeState: FlowRuntimeState,
+    correlationId: string,
+): Promise<string | undefined> => {
+    const { nextStepId: resolvedStepId, transitionDetails } = await resolveNextStep(stepInstance, runtimeState);
+    const { nextStepId, limitReached } = enforceTransitionLimits(stepInstance, resolvedStepId, transitionDetails, runtimeState, correlationId);
+
+    if (limitReached && runtimeState.enableExecutionLogs) {
+        const now = new Date().toISOString();
+        const startTime = runtimeState._internal?.currentStepStartTime || now;
+        await executionLoggerClient.logStepExecution({
+            flowExecutionId: correlationId,
+            branchId: runtimeState.branchId,
+            branchExecutionId: runtimeState.branchExecutionId,
+            stepInstanceId: stepInstance.stepInstanceId,
+            stepDefinitionId: stepInstance.stepDefinitionId || stepInstance.stepType,
+            stepType: stepInstance.stepType,
+            status: 'COMPLETED',
+            eventTimestamp: now,
+            startTime,
+            endTime: now,
+            durationMs: new Date(now).getTime() - new Date(startTime).getTime(),
+            attemptNumber: runtimeState.stepRetryAttempts?.[stepInstance.stepInstanceId] || 1,
+            logDetails: { transitionEvaluation: transitionDetails },
+            stepInstanceConfig: stepInstance,
+        });
+    }
+
+    return nextStepId;
+};
+
+/**
  * Stamps live progress (Pillar A) onto the execution's metadata record at a step boundary, and —
  * on a checkpoint advance — bubbles a one-line roll-up up to the ROOT record (Pillar B, §6.4).
  *
@@ -177,20 +213,14 @@ export const handler: Handler<ProcessorInput, ProcessorOutput | void> = async (e
             }
             stepInstance = resolveStepInstance(flowDef, runtimeState);
             runtimeState = await handleSyncFlowResult(originalEvent, runtimeState, flowDef, correlationId);
-            const { nextStepId, transitionDetails } = await resolveNextStep(flowDef.steps[runtimeState.currentStepInstanceId!], runtimeState);
-            enforceTransitionLimits(flowDef.steps[runtimeState.currentStepInstanceId!], nextStepId, transitionDetails, runtimeState, correlationId);
-            runtimeState.currentStepInstanceId = nextStepId;
+            runtimeState.currentStepInstanceId = await advanceFromCompletedStep(flowDef.steps[runtimeState.currentStepInstanceId!], runtimeState, correlationId);
         } else if (resumePayload || pollingResult) {
             if (!flowDef) {
                 flowDef = await loadFlowDefinition(runtimeState.flowDefinitionId, runtimeState.flowDefinitionVersion, correlationId);
             }
             stepInstance = resolveStepInstance(flowDef, runtimeState);
             runtimeState = await handleAsyncResume(originalEvent, runtimeState, flowDef);
-
-            const completedStepConfig = flowDef.steps[runtimeState.currentStepInstanceId!];
-            const { nextStepId, transitionDetails } = await resolveNextStep(completedStepConfig, runtimeState);
-            enforceTransitionLimits(completedStepConfig, nextStepId, transitionDetails, runtimeState, correlationId);
-            runtimeState.currentStepInstanceId = nextStepId;
+            runtimeState.currentStepInstanceId = await advanceFromCompletedStep(flowDef.steps[runtimeState.currentStepInstanceId!], runtimeState, correlationId);
         }
 
         if (parallelAggregateInput) {
@@ -337,9 +367,7 @@ export const handler: Handler<ProcessorInput, ProcessorOutput | void> = async (e
                     
                     return forkOutput;
                 }
-                const { nextStepId, transitionDetails } = await resolveNextStep(stepInstance, runtimeState);
-                enforceTransitionLimits(stepInstance, nextStepId, transitionDetails, runtimeState, correlationId);
-                runtimeState.currentStepInstanceId = nextStepId;
+                runtimeState.currentStepInstanceId = await advanceFromCompletedStep(stepInstance, runtimeState, correlationId);
 
             } else if (stepType === StepType.START_FLOW_EXECUTION && (stepInstance as any).customConfig?.sync === true) {
                 const currentAttempt = (runtimeState.stepRetryAttempts[currentStepInstanceId] || 0) + 1;

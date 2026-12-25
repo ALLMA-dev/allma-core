@@ -102,6 +102,20 @@ export default function ConditionalEdge({
       );
       break;
 
+    case 'limit':
+      edgeStyle.stroke = theme.colors.orange[7];
+      edgeStyle.strokeDasharray = '4 4';
+      label = (
+        <Badge
+          variant="light"
+          color="orange"
+          size="sm"
+        >
+          At Limit
+        </Badge>
+      );
+      break;
+
     case 'default':
     default:
       // default solid line, no label

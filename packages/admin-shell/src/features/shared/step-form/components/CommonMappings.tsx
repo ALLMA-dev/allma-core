@@ -9,6 +9,7 @@ import { IconArrowRight, IconTrash } from '@tabler/icons-react';
 import useFlowEditorStore from '../../../flows/editor/hooks/useFlowEditorStore';
 import React, { useCallback } from 'react';
 import { isEqual } from 'lodash-es';
+import { TransitionLimitFields } from './TransitionLimitFields';
 
 interface CommonMappingsProps {
     form: UseFormReturnType<StepInstance>;
@@ -60,6 +61,17 @@ export function CommonMappings({ form, readOnly, nodes, edges, hideTransitions =
                                 readOnly={readOnly}
                                 searchable clearable
                             />
+                            {form.values.defaultNextStepInstanceId && (
+                                <TransitionLimitFields
+                                    form={form}
+                                    limitPath="defaultNextMaxTransitions"
+                                    outcomePath="defaultNextOnMaxTransitions"
+                                    outcomeLabel="At the limit"
+                                    placeholder="Use the step setting"
+                                    nodeOptions={nodeOptions}
+                                    readOnly={readOnly}
+                                />
+                            )}
                             <Stack gap="xs">
                                 <Text size="sm" fw={500}>Conditional Transitions</Text>
                                 {(form.values.transitions && form.values.transitions.length > 0) ? (
@@ -94,6 +106,15 @@ export function CommonMappings({ form, readOnly, nodes, edges, hideTransitions =
                                                         readOnly={readOnly}
                                                         {...form.getInputProps(`transitions.${index}.condition`)}
                                                     />
+                                                    <TransitionLimitFields
+                                                        form={form}
+                                                        limitPath={`transitions.${index}.maxTransitions`}
+                                                        outcomePath={`transitions.${index}.onMaxTransitions`}
+                                                        outcomeLabel="At the limit"
+                                                        placeholder="Use the step setting"
+                                                        nodeOptions={nodeOptions}
+                                                        readOnly={readOnly}
+                                                    />
                                                 </Stack>
                                             </Paper>
                                         );
@@ -104,6 +125,14 @@ export function CommonMappings({ form, readOnly, nodes, edges, hideTransitions =
                                     </Text>
                                 )}
                             </Stack>
+                            <TransitionLimitFields
+                                form={form}
+                                outcomePath="onMaxTransitions"
+                                outcomeLabel={<Group gap="xs">At a transition limit (step setting) <DocPopup content={STEP_DOCUMENTATION.common.mappings.fields.onMaxTransitions} /></Group>}
+                                placeholder="Fail the flow"
+                                nodeOptions={nodeOptions}
+                                readOnly={readOnly}
+                            />
                         </>
                     )}
                     

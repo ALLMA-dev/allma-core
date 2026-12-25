@@ -54,6 +54,21 @@ describe('FlowAuthoringSchema', () => {
     expect(result.success).toBe(false);
   });
 
+  it.each([
+    ['transition', (onMaxTransitions: object) => ({ transitions: [{ condition: '$.x', nextStepInstanceId: 'start', onMaxTransitions }] })],
+    ['default transition', (defaultNextOnMaxTransitions: object) => ({ defaultNextOnMaxTransitions })],
+    ['step', (onMaxTransitions: object) => ({ onMaxTransitions })],
+  ])('rejects a %s limit exit with no target or a dangling one', (_level, declare) => {
+    const parses = (outcome: object) => FlowAuthoringSchema.safeParse({
+      ...authoringFlow(),
+      steps: { start: { stepInstanceId: 'start', stepType: StepType.NO_OP, ...declare(outcome) } },
+    }).success;
+
+    expect(parses({ behavior: 'GO_TO_STEP', nextStepInstanceId: 'start' })).toBe(true);
+    expect(parses({ behavior: 'GO_TO_STEP', nextStepInstanceId: 'does-not-exist' })).toBe(false);
+    expect(parses({ behavior: 'GO_TO_STEP' })).toBe(false);
+  });
+
   it('still enforces a valid start step', () => {
     const result = FlowAuthoringSchema.safeParse({ ...authoringFlow(), startStepInstanceId: 'nope' });
     expect(result.success).toBe(false);

@@ -7,7 +7,7 @@ sidebar_position: 5
 
 Real-world automations must be resilient to failure. Allma provides a multi-layered error handling system to manage different types of errors, from temporary network hiccups to invalid data from an AI model.
 
-This guide covers three key strategies: **Transient Retries**, **Content-Based Retries**, and **Fallbacks**.
+This guide covers four key strategies: **Transient Retries**, **Content-Based Retries**, **Fallbacks**, and **Limit Exits** for loops.
 
 ---
 
@@ -129,5 +129,42 @@ If `logLevel` is omitted or set to `"WARN"`, the engine preserves the default qu
 5.  It finds the fallback and immediately transitions the flow's execution to the `Notify Failure` step.
 6.  The `Notify Failure` step runs, sending an alert.
 7.  The flow then proceeds from there, eventually completing with a **"COMPLETED"** status.
+
+---
+
+### Scenario 4: How a Bounded Loop Ends
+
+A transition can lead back to an earlier step, so a flow can loop. Each transition can be taken 5 times per execution by default. When the limit is reached, the step fails unless you declare what to do.
+
+**Use Case:** A `Check Result` step sends the flow back to `Fetch More` while the result is incomplete. After 3 attempts, the flow must continue with the partial result.
+
+**Configuration:**
+
+1.  Select the `Check Result` step.
+2.  Open the conditional transition to `Fetch More`.
+3.  Set **Transition limit** to `3`.
+4.  Set **At the limit** to the `Report Partial` step.
+
+    ```json
+    "transitions": [
+      {
+        "condition": "$.steps_output.incomplete",
+        "nextStepInstanceId": "Fetch More",
+        "maxTransitions": 3,
+        "onMaxTransitions": {
+          "behavior": "GO_TO_STEP",
+          "nextStepInstanceId": "Report Partial"
+        }
+      }
+    ]
+    ```
+
+**How it Works:**
+-   The loop ends early when the condition is false. The flow then takes the next matching transition or the default transition.
+-   If the condition is still true after 3 transitions, the flow continues at `Report Partial`. The execution log of `Check Result` shows `MAX_TRANSITIONS_REACHED`.
+-   To end the path instead, use `"behavior": "END_PATH"`. To use one outcome for each transition of a step, set `onMaxTransitions` on the step.
+-   Point the exit at a step outside the loop. An exit that leads straight back to the exhausted transition fails the step.
+
+See [Transition limits](../reference/flow-definition-reference.md#transition-limits) for all rules.
 
 By combining these strategies, you can build highly resilient and reliable workflows that can gracefully handle the inherent unpredictability of distributed systems and AI models.

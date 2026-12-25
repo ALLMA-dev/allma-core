@@ -51,6 +51,9 @@ export const FlowRuntimeStateSchema: z.ZodType<any> = z.object({
   errorInfo: AllmaErrorSchema.optional(),
   stepRetryAttempts: z.record(z.string(), z.number().int().min(0)).optional().default({}),
   transitionCounts: z.record(z.string(), z.number().int().min(0)).optional().default({}),
+  // Transition keys whose GO_TO_STEP limit exit was taken since the last counted transition. A
+  // second exit from the same key in that window is a loop that no limit bounds, so it fails.
+  limitExitsTaken: z.array(z.string()).optional(),
   executionOverrides: z.object({
     stepOverrides: FlowStepOverridesSchema.optional(),
   }).optional(),

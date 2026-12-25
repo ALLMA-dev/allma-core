@@ -47,8 +47,12 @@ function buildSampleFlow(): FlowBuilder {
   });
 
   s.load.next(s.summarize).onError({ fallback: s.handleError, continueOnFailure: true });
-  s.summarize.when('$.steps_output.doc_text', s.reshape);
-  s.summarize.next(s.store);
+  s.summarize.when('$.steps_output.doc_text', s.reshape, {
+    maxTransitions: 3,
+    onMaxTransitions: { behavior: 'GO_TO_STEP', target: s.store },
+  });
+  s.summarize.next(s.store, { onMaxTransitions: { behavior: 'END_PATH' } });
+  s.reshape.next(s.summarize, { maxTransitions: 4 }).onMaxTransitions({ behavior: 'GO_TO_STEP', target: s.handleError });
   flow.start(s.load);
   return flow;
 }

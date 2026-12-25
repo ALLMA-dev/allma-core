@@ -563,8 +563,8 @@ export const executeStandardStep = async (
     log_debug('Context data after output mapping', { contextKeys: Object.keys(runtimeState.currentContextData) }, correlationId);
   }
 
-  const { nextStepId, transitionDetails } = await resolveNextStep(stepInstanceConfig, runtimeState);
-  enforceTransitionLimits(stepInstanceConfig, nextStepId, transitionDetails, runtimeState, correlationId); 
+  const { nextStepId: resolvedStepId, transitionDetails } = await resolveNextStep(stepInstanceConfig, runtimeState);
+  const { nextStepId } = enforceTransitionLimits(stepInstanceConfig, resolvedStepId, transitionDetails, runtimeState, correlationId);
 
   const allMappingEvents: MappingEvent[] = [...inputMappingEvents, ...outputMappingEvents];
   if (templateMappingEvents) {
