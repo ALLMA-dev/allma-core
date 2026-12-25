@@ -1,5 +1,14 @@
 # @allma/cdk-integration-utils
 
+## 1.1.5
+
+### Patch Changes
+
+- Updated dependencies [a190662]
+- Updated dependencies [bbd0696]
+- Updated dependencies [e502b9d]
+  - @allma/core-types@2.3.0
+
 ## 1.1.4
 
 ### Patch Changes

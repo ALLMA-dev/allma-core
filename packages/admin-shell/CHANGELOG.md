@@ -1,5 +1,12 @@
 # @allma/admin-shell
 
+## 13.1.0
+
+### Minor Changes
+
+- bbd0696: Add prompt caching to `LLM_INVOCATION`. Put `{{cachePoint}}` in a prompt template at the end of its stable part, and Claude (3.7 and later) and Amazon Nova models on Bedrock cache the text before it. Other models get the same prompt without a marker. Token usage now has `cachedInputTokens` and `cacheWriteInputTokens`, also for the automatic cache of Gemini. The execution log, the step statistics and the admin panel show them. The deployment adds one index, `GSI_StepStats_ByCacheUsage`, to the execution log table. DynamoDB accepts one new index per update, so from `@allma/core-cdk` before 1.3.0, deploy 1.2.0 (if you are below it), then 1.3.0, then this version.
+- e502b9d: A flow can declare what happens when a transition limit is reached. Set `onMaxTransitions` on a transition or a step, or `defaultNextOnMaxTransitions` for the default transition, to `GO_TO_STEP`, `END_PATH` or `FAIL`. Without it, the step fails at the limit as before. The flow builder, `eject` and the visual editor support the new fields, and the execution log shows the exit that was taken.
+
 ## 13.0.1
 
 ### Patch Changes

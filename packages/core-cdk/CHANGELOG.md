@@ -1,5 +1,21 @@
 # @allma/core-cdk
 
+## 1.9.0
+
+### Minor Changes
+
+- 2ee4baf: `LLM_INVOCATION`: function tools and `toolChoice` now work on Amazon Nova and OpenAI GPT-OSS models on Bedrock. Before, these models ignored the tools and returned plain text. For every provider, a tool call is now kept when `jsonOutputMode` is on and the text next to it is not valid JSON, and a content error from an adapter no longer counts against model health.
+- a190662: Add two `DATA_TRANSFORMATION` modules. `system/list-append` appends one or more items to an array and creates it when it is unset. `system/counter-increment` adds a step to a number and starts an unset counter from `start`. The flow builder exports them as `listAppend` and `counterIncrement`.
+- bbd0696: Add prompt caching to `LLM_INVOCATION`. Put `{{cachePoint}}` in a prompt template at the end of its stable part, and Claude (3.7 and later) and Amazon Nova models on Bedrock cache the text before it. Other models get the same prompt without a marker. Token usage now has `cachedInputTokens` and `cacheWriteInputTokens`, also for the automatic cache of Gemini. The execution log, the step statistics and the admin panel show them. The deployment adds one index, `GSI_StepStats_ByCacheUsage`, to the execution log table. DynamoDB accepts one new index per update, so from `@allma/core-cdk` before 1.3.0, deploy 1.2.0 (if you are below it), then 1.3.0, then this version.
+- e502b9d: A flow can declare what happens when a transition limit is reached. Set `onMaxTransitions` on a transition or a step, or `defaultNextOnMaxTransitions` for the default transition, to `GO_TO_STEP`, `END_PATH` or `FAIL`. Without it, the step fails at the limit as before. The flow builder, `eject` and the visual editor support the new fields, and the execution log shows the exit that was taken.
+
+### Patch Changes
+
+- Updated dependencies [a190662]
+- Updated dependencies [bbd0696]
+- Updated dependencies [e502b9d]
+  - @allma/core-types@2.3.0
+
 ## 1.8.2
 
 ### Patch Changes
