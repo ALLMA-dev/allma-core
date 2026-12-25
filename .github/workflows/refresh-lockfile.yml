@@ -32,6 +32,8 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24'
+          # setup-node caches npm by default here. This job must not trust or overwrite the cache that CI uses.
+          package-manager-cache: false
 
       # This job holds a write token, so it must not run package code: no install, no scripts.
       - name: Refresh package-lock.json
@@ -53,7 +55,7 @@ jobs:
             echo "This pull request moves \`package-lock.json\` to the newest versions that the current ranges allow."
             echo "No \`package.json\` changed, so no published manifest changed and no changeset is needed."
             echo
-            echo "The \`build-and-test\` status comes from [this workflow run]($RUN_URL). The next run overwrites this branch."
+            echo "The \`build-and-test\` status comes from [this workflow run]($RUN_URL). The next run that finds updates overwrites this branch."
             echo
             echo "| Package | From | To |"
             echo "| --- | --- | --- |"
