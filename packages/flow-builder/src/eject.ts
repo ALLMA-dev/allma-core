@@ -1,4 +1,4 @@
-import type { FlowAuthoringFormat, FlowDefinition } from '@allma/core-types';
+import type { FlowAuthoringFormat, FlowDefinition, TransitionLimitOutcome } from '@allma/core-types';
 import { StepType } from '@allma/core-types';
 import { TYPED_STEP_FACTORIES, MODULE_WRAPPERS, MODULE_ESCAPE_HATCHES } from './factories.js';
 import { MODULE_STEP_TYPE } from './registry.js';
@@ -50,6 +50,8 @@ const INSTANCE_FIELDS = new Set<string>([
   'forceS3Offload',
   'defaultNextStepInstanceId',
   'defaultNextMaxTransitions',
+  'defaultNextOnMaxTransitions',
+  'onMaxTransitions',
   'transitions',
   'onError',
 ]);
@@ -65,11 +67,18 @@ interface StepSpec {
   setters: string[];
 }
 
+interface TransitionLimitSpec {
+  maxTransitions?: number;
+  onMaxTransitions?: TransitionLimitOutcome;
+}
+
 interface WiringSpec {
   /** `s.<id>.next(s.<target>, opts?)` */
-  defaultNext?: { target: string; maxTransitions?: number };
+  defaultNext?: { target: string } & TransitionLimitSpec;
   /** `s.<id>.when(condition, s.<target>, opts?)` */
-  transitions: { condition: string; target: string; maxTransitions?: number }[];
+  transitions: ({ condition: string; target: string } & TransitionLimitSpec)[];
+  /** `s.<id>.onMaxTransitions({ ... })` */
+  onMaxTransitions?: TransitionLimitOutcome;
   /** `s.<id>.onError({ ... })` */
   onError?: Record<string, unknown> & { fallbackStepInstanceId?: string };
 }
@@ -143,18 +152,20 @@ export function flowToBuilderSpec(flow: EjectableFlow): BuilderSpec {
       spec.defaultNext = {
         target: step.defaultNextStepInstanceId,
         maxTransitions: typeof step.defaultNextMaxTransitions === 'number' ? step.defaultNextMaxTransitions : undefined,
+        onMaxTransitions: step.defaultNextOnMaxTransitions as TransitionLimitOutcome | undefined,
       };
     } else if (typeof step.defaultNextMaxTransitions === 'number') {
       // Cap without a default-next target — re-emit via the dedicated setter (handled below).
     }
-    const transitions = step.transitions as { condition: string; nextStepInstanceId: string; maxTransitions?: number }[] | undefined;
+    const transitions = step.transitions as ({ condition: string; nextStepInstanceId: string } & TransitionLimitSpec)[] | undefined;
     for (const t of transitions ?? []) {
-      spec.transitions.push({ condition: t.condition, target: t.nextStepInstanceId, maxTransitions: t.maxTransitions });
+      spec.transitions.push({ condition: t.condition, target: t.nextStepInstanceId, maxTransitions: t.maxTransitions, onMaxTransitions: t.onMaxTransitions });
     }
+    if (step.onMaxTransitions) spec.onMaxTransitions = step.onMaxTransitions as TransitionLimitOutcome;
     if (step.onError && typeof step.onError === 'object') {
       spec.onError = step.onError as WiringSpec['onError'];
     }
-    if (spec.defaultNext || spec.transitions.length > 0 || spec.onError) wiring[id] = spec;
+    if (spec.defaultNext || spec.transitions.length > 0 || spec.onMaxTransitions || spec.onError) wiring[id] = spec;
   }
 
   const meta = buildMeta(flow);
@@ -232,12 +243,13 @@ export function renderBuilderSource(spec: BuilderSpec, importSpecifier = '@allma
     const w = spec.wiring[step.id];
     if (!w) continue;
     if (w.defaultNext) {
-      const opts = w.defaultNext.maxTransitions !== undefined ? `, { maxTransitions: ${w.defaultNext.maxTransitions} }` : '';
-      lines.push(`s.${step.id}.next(s.${w.defaultNext.target}${opts});`);
+      lines.push(`s.${step.id}.next(s.${w.defaultNext.target}${transitionOptions(w.defaultNext)});`);
     }
     for (const t of w.transitions) {
-      const opts = t.maxTransitions !== undefined ? `, { maxTransitions: ${t.maxTransitions} }` : '';
-      lines.push(`s.${step.id}.when(${literal(t.condition)}, s.${t.target}${opts});`);
+      lines.push(`s.${step.id}.when(${literal(t.condition)}, s.${t.target}${transitionOptions(t)});`);
+    }
+    if (w.onMaxTransitions) {
+      lines.push(`s.${step.id}.onMaxTransitions(${limitOutcomeLiteral(w.onMaxTransitions)});`);
     }
     if (w.onError) {
       lines.push(`s.${step.id}.onError(${onErrorLiteral(w.onError)});`);
@@ -249,6 +261,19 @@ export function renderBuilderSource(spec: BuilderSpec, importSpecifier = '@allma
   lines.push('export default flow;');
   lines.push('');
   return lines.join('\n');
+}
+
+/** Renders the trailing options argument of `next` / `when`, or nothing when no option is set. */
+function transitionOptions({ maxTransitions, onMaxTransitions }: TransitionLimitSpec): string {
+  const parts: string[] = [];
+  if (maxTransitions !== undefined) parts.push(`maxTransitions: ${maxTransitions}`);
+  if (onMaxTransitions) parts.push(`onMaxTransitions: ${limitOutcomeLiteral(onMaxTransitions)}`);
+  return parts.length > 0 ? `, { ${parts.join(', ')} }` : '';
+}
+
+function limitOutcomeLiteral(outcome: TransitionLimitOutcome): string {
+  const target = outcome.behavior === 'GO_TO_STEP' ? `, target: s.${outcome.nextStepInstanceId}` : '';
+  return `{ behavior: '${outcome.behavior}'${target} }`;
 }
 
 /** Renders an `onError` object, turning `fallbackStepInstanceId` back into a `s.<id>` ref. */

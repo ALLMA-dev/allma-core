@@ -89,6 +89,15 @@ To configure an email payload dynamically:
 This is the next step to execute if no conditional transitions are met. It's the "happy path" or default route out of this step.
 If no conditional transitions are defined, this will always be the next step.
 `,
+                onMaxTransitions: `
+Each transition can be taken a limited number of times per execution (5 by default, \`0\` removes the limit). This setting tells the flow what to do at the limit:
+
+- **Fail the flow**: the step fails with a permanent error. The flow goes to the \`onError\` fallback step, if the step has one. This is the default.
+- **End this path**: the path ends as if the step had no next step.
+- **Go to step**: the flow continues at the selected step.
+
+A setting on a transition wins over the setting for the whole step.
+`,
             },
         },
         errorHandling: {

@@ -45,9 +45,21 @@ Each ref returned by `flow.steps({...})` exposes:
 
 | Method | Purpose |
 | --- | --- |
-| `.next(ref, { maxTransitions? })` | Default (unconditional) transition. |
-| `.when(condition, ref, { maxTransitions? })` | Conditional transition (JSONPath condition). |
+| `.next(ref, { maxTransitions?, onMaxTransitions? })` | Default (unconditional) transition. |
+| `.when(condition, ref, { maxTransitions?, onMaxTransitions? })` | Conditional transition (JSONPath condition). |
+| `.onMaxTransitions(outcome)` | Limit outcome for each transition of the step that declares none. |
 | `.onError({ retries?, retryOnContentError?, fallback?, continueOnFailure? })` | Error policy; `fallback` is a typed ref. |
+
+A limit outcome is `{ behavior: 'FAIL' }`, `{ behavior: 'END_PATH' }` or
+`{ behavior: 'GO_TO_STEP', target: ref }`. See
+[Transition limits](./flow-definition-reference.md#transition-limits).
+
+```ts
+s.check.when('$.steps_output.incomplete', s.fetchMore, {
+  maxTransitions: 3,
+  onMaxTransitions: { behavior: 'GO_TO_STEP', target: s.reportPartial },
+});
+```
 
 Config setters available on every step (before or during wiring): `.displayName`,
 `.inputs`, `.outputs`, `.delay`, `.checkpoint`, `.position`, `.fromDefinition`,

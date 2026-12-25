@@ -458,8 +458,8 @@ export const handleParallelAggregation = async (
         outputMappingEvents = await processStepOutput(effectiveOutputMappings, finalOutputForMapping, runtimeState.currentContextData, correlationId);
     }
 
-    const { nextStepId, transitionDetails } = await resolveNextStep(stepInstanceConfig, runtimeState);
-    enforceTransitionLimits(stepInstanceConfig, nextStepId, transitionDetails, runtimeState, correlationId);
+    const { nextStepId: resolvedStepId, transitionDetails } = await resolveNextStep(stepInstanceConfig, runtimeState);
+    const { nextStepId } = enforceTransitionLimits(stepInstanceConfig, resolvedStepId, transitionDetails, runtimeState, correlationId);
 
     const eventTimestamp = new Date().toISOString();
     if (runtimeState.enableExecutionLogs) {

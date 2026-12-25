@@ -290,6 +290,92 @@ describe('onNodesChange', () => {
   });
 });
 
+describe('limit exits', () => {
+  const exit = (nextStepInstanceId: string) => ({ behavior: 'GO_TO_STEP', nextStepInstanceId });
+  const limitTargets = () => get().edges.filter((e) => e.data?.edgeType === 'limit').map((e) => e.target).sort();
+  const outcomes = () => {
+    const { a } = get().flowDefinition!.steps;
+    return [a.defaultNextOnMaxTransitions, a.transitions![0].onMaxTransitions, a.onMaxTransitions];
+  };
+  const limited = () => makeStep('a', {
+    defaultNextStepInstanceId: 'b',
+    defaultNextOnMaxTransitions: exit('b'),
+    transitions: [{ condition: '$.x', nextStepInstanceId: 'b', onMaxTransitions: exit('b') }],
+    onMaxTransitions: exit('c'),
+  } as never);
+
+  beforeEach(() => {
+    const flow = makeFlow({ a: limited(), b: makeStep('b'), c: makeStep('c') });
+    get().setFlow(flow, [makeNode('a', flow.steps.a), makeNode('b'), makeNode('c')], [
+      makeEdge('next', 'a', 'b'),
+      makeEdge('limit-b', 'a', 'b', { data: { edgeType: 'limit' } }),
+      makeEdge('limit-c', 'a', 'c', { data: { edgeType: 'limit' } }),
+    ]);
+  });
+
+  it('deleting a limit edge clears only the exits to its target', () => {
+    get().onEdgesChange([{ type: 'remove', id: 'limit-b' }]);
+
+    expect(outcomes()).toEqual([undefined, undefined, exit('c')]);
+    expect(get().flowDefinition!.steps.a.defaultNextStepInstanceId).toBe('b');
+    expect(get().flowDefinition!.steps.a.transitions).toHaveLength(1);
+  });
+
+  it('deleting a target step clears the exits to it', () => {
+    get().deleteNodes(['c']);
+
+    expect(outcomes()).toEqual([exit('b'), exit('b'), undefined]);
+    expect(get().nodes.find((n) => n.id === 'a')!.data.config.onMaxTransitions).toBeUndefined();
+  });
+
+  it('renaming a target step renames the exits to it', () => {
+    get().updateNodeConfig('b', { config: makeStep('b2') });
+
+    expect(outcomes()).toEqual([exit('b2'), exit('b2'), exit('c')]);
+    expect(get().nodes.find((n) => n.id === 'a')!.data.config.defaultNextOnMaxTransitions).toEqual(exit('b2'));
+  });
+
+  it('editing the exits of a step redraws its limit edges', () => {
+    get().updateNodeConfig('a', { config: { ...limited(), onMaxTransitions: exit('a') } as never });
+
+    expect(limitTargets()).toEqual(['a', 'b']);
+  });
+
+  it('dragging a limit edge moves only the exit', () => {
+    const [before] = get().edges.filter((e) => e.id === 'limit-c');
+    get().onEdgeUpdate(before, { source: 'a', target: 'a', sourceHandle: null, targetHandle: null });
+
+    expect(outcomes()).toEqual([exit('b'), exit('b'), exit('a')]);
+    expect(get().flowDefinition!.steps.a).toMatchObject({ defaultNextStepInstanceId: 'b', transitions: [{ nextStepInstanceId: 'b' }] });
+    expect(limitTargets()).toEqual(['a', 'b']);
+  });
+
+  it('dragging the default edge keeps its limit; deleting it leaves no exit for the next connection', () => {
+    const connection = { source: 'a', target: 'c', sourceHandle: null, targetHandle: null };
+    get().onEdgeUpdate(get().edges[0], connection);
+    expect(get().flowDefinition!.steps.a).toMatchObject({ defaultNextStepInstanceId: 'c', defaultNextOnMaxTransitions: exit('b') });
+
+    get().updateNodeConfig('a', { config: { ...get().flowDefinition!.steps.a, transitions: [] } as never });
+    expect(limitTargets()).toEqual(['b', 'c']);
+    get().onEdgesChange([{ type: 'remove', id: get().edges.find((e) => e.data?.edgeType === 'default')!.id }]);
+    expect(limitTargets()).toEqual(['c']);
+
+    get().onConnect(connection);
+    expect(get().flowDefinition!.steps.a.defaultNextOnMaxTransitions).toBeUndefined();
+  });
+
+  it('deleting the target of a transition removes the limit edge of its exit', () => {
+    get().updateNodeConfig('a', {
+      config: makeStep('a', { defaultNextStepInstanceId: undefined, onMaxTransitions: undefined, transitions: [{ condition: '$.x', nextStepInstanceId: 'b', onMaxTransitions: exit('c') }] } as never) as never,
+    });
+    expect(limitTargets()).toEqual(['c']);
+
+    get().deleteNodes(['b']);
+
+    expect(limitTargets()).toEqual([]);
+  });
+});
+
 describe('onEdgesChange', () => {
   it('cleans up the source step when an edge is removed', () => {
     const flow = makeFlow({

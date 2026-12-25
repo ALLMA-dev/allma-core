@@ -127,7 +127,11 @@ export function EdgeEditorPanel({ selectedEdgeId, onClose }: EdgeEditorPanelProp
                                 {...form.getInputProps('condition')}
                             />
                         ) : (
-                            <Text size="sm" c="dimmed" p="md">This is a default transition and does not have a condition.</Text>
+                            <Text size="sm" c="dimmed" p="md">
+                                {edgeData?.edgeType === 'limit'
+                                    ? 'The flow follows this path when a transition limit of the source step is reached. Edit it in the settings of the source step.'
+                                    : 'This is a default transition and does not have a condition.'}
+                            </Text>
                         )}
                     </Stack>
                 </ScrollArea>

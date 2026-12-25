@@ -103,6 +103,27 @@ describe('flowDefinitionToElements — edges', () => {
   });
 });
 
+describe('flowDefinitionToElements — limit exits', () => {
+  it('draws one limit edge per distinct exit target of a step', () => {
+    const exit = (nextStepInstanceId: string) => ({ behavior: 'GO_TO_STEP', nextStepInstanceId });
+    const flow = makeFlow({
+      a: makeStep('a', {
+        defaultNextStepInstanceId: 'b',
+        defaultNextOnMaxTransitions: exit('c'),
+        transitions: [{ condition: '$.x', nextStepInstanceId: 'b', onMaxTransitions: exit('d') }],
+        onMaxTransitions: exit('c'),
+      } as never),
+      b: makeStep('b'),
+      c: makeStep('c'),
+      d: makeStep('d'),
+    });
+
+    const limitEdges = flowDefinitionToElements(flow).edges.filter((e) => e.data?.edgeType === 'limit');
+
+    expect(limitEdges.map((e) => [e.source, e.target]).sort()).toEqual([['a', 'c'], ['a', 'd']]);
+  });
+});
+
 describe('flowDefinitionToElements — parallel branches', () => {
   const branchedFlow = () =>
     makeFlow({

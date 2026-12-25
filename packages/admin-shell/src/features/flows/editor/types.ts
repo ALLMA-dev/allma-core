@@ -18,7 +18,7 @@ export interface StepNodeData {
 export interface TransitionEdgeData {
   condition?: string; // This should be a JsonPathString
   branchId?: string; 
-  edgeType?: 'default' | 'conditional' | 'fallback' | 'branch'; 
+  edgeType?: 'default' | 'conditional' | 'fallback' | 'branch' | 'limit';
 }
 
 export type AllmaStepNode = Node<StepNodeData>;

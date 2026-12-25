@@ -81,6 +81,12 @@ export function StepMetadataDisplay({ metadata }: { metadata: Record<string, any
                          {transitionEvaluation.type === 'DEFAULT' && (
                              <Text size="sm" c="dimmed">No transition conditions were met. Proceeded via default path.</Text>
                          )}
+                         {transitionEvaluation.type === 'MAX_TRANSITIONS_REACHED' && (
+                             <Text size="sm" c="dimmed">
+                                 The limit of {transitionEvaluation.condition ? <>the transition <Code>{transitionEvaluation.condition}</Code></> : 'the default transition'} was reached.
+                                 {transitionEvaluation.chosenNextStepId ? ' The flow continued at the limit exit.' : ' The path ended here.'}
+                             </Text>
+                         )}
                          {transitionEvaluation.type === 'END_OF_PATH' && (
                              <Text size="sm" c="dimmed">End of path reached. No further transitions defined.</Text>
                          )}

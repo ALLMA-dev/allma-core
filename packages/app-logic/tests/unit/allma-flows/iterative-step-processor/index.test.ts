@@ -264,6 +264,76 @@ describe('iterativeStepProcessor handler (orchestration loop)', () => {
     expect(result.sfnAction).toBe(SfnActionType.PROCESS_STEP);
   });
 
+  describe('a transition limit with a declared exit', () => {
+    const limited = {
+      stepInstanceId: 'src',
+      defaultNextStepInstanceId: 'loop',
+      defaultNextMaxTransitions: 1,
+      defaultNextOnMaxTransitions: { behavior: 'GO_TO_STEP', nextStepInstanceId: 'exit' },
+    };
+    const flowWith = (src: object) => makeFlowDefinition({
+      id: 'limited',
+      steps: {
+        src: makeStepInstance({ ...limited, ...src } as never),
+        loop: makeStepInstance({ stepInstanceId: 'loop', stepType: StepType.NO_OP, defaultNextStepInstanceId: 'src' }),
+        exit: makeStepInstance({ stepInstanceId: 'exit', stepType: StepType.NO_OP, defaultNextStepInstanceId: 'end' }),
+        end: makeStepInstance({ stepInstanceId: 'end', stepType: StepType.END_FLOW }),
+      },
+    });
+    const logStep = vi.mocked(executionLoggerClient.logStepExecution);
+    const exitRecords = () => logStep.mock.calls.map(([record]) => record).filter(
+      (record) => (record as { logDetails?: { transitionEvaluation?: { type?: string } } }).logDetails?.transitionEvaluation?.type === 'MAX_TRANSITIONS_REACHED',
+    );
+    const expectedRecord = expect.objectContaining({
+      stepInstanceId: 'src',
+      status: 'COMPLETED',
+      logDetails: expect.objectContaining({ transitionEvaluation: expect.objectContaining({ chosenNextStepId: 'exit' }) }),
+    });
+
+    beforeEach(() => logStep.mockClear());
+
+    it('ends a bounded loop at the exit step', async () => {
+      const flow = flowWith({ stepType: StepType.NO_OP, defaultNextMaxTransitions: 2 });
+      mockedLoad.mockResolvedValue(flow);
+
+      const visited: string[] = [];
+      let runtimeState = makeRuntimeState({ flowDefinitionId: flow.id, currentStepInstanceId: 'src', enableExecutionLogs: true });
+      while (runtimeState.currentStepInstanceId && visited.length < 20) {
+        visited.push(runtimeState.currentStepInstanceId);
+        ({ runtimeState } = await invoke({ runtimeState }));
+      }
+
+      expect(visited).toEqual(['src', 'loop', 'src', 'loop', 'src', 'exit', 'end']);
+      expect(runtimeState.status).toBe('COMPLETED');
+      expect(exitRecords()).toEqual([expectedRecord]);
+    });
+
+    // A resumed step and a returned sub-flow run the next step in the same invocation.
+    it.each([
+      ['an async resume', { stepType: StepType.WAIT_FOR_EXTERNAL_EVENT, correlationKeyTemplate: 'k' }, { resumePayload: { ok: true } }, 'end'],
+      ['a sync sub-flow result', { stepType: StepType.START_FLOW_EXECUTION, flowDefinitionId: 'child', customConfig: { sync: true } },
+        { syncFlowResult: { Status: 'SUCCEEDED', Output: JSON.stringify({ runtimeState: { status: 'COMPLETED', currentContextData: {} } }) } }, 'end'],
+      ['a fork with no branch to run', { stepType: StepType.PARALLEL_FORK_MANAGER, itemsPath: '$.items' }, {}, 'exit'],
+    ])('takes the exit after %s', async (_name, src, input, expectedStep) => {
+      const flow = flowWith(src);
+      mockedLoad.mockResolvedValue(flow);
+
+      const result = await invoke({
+        runtimeState: makeRuntimeState({
+          flowDefinitionId: flow.id,
+          currentStepInstanceId: 'src',
+          enableExecutionLogs: true,
+          transitionCounts: { src_default: 1 },
+          currentContextData: { items: [] },
+        }),
+        ...input,
+      } as ProcessorInput);
+
+      expect(result.runtimeState.currentStepInstanceId).toBe(expectedStep);
+      expect(exitRecords()).toEqual([expectedRecord]);
+    });
+  });
+
   describe('a failed async task applies the step onError', () => {
     const childFailure = {
       Error: 'States.TaskFailed',

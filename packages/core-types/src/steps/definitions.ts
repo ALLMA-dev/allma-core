@@ -128,6 +128,17 @@ export const StepDefinitionSchema = BaseStepDefinitionSchema.and(z.object({
 export type StepDefinition = z.infer<typeof StepDefinitionSchema>;
 
 /**
+ * What a flow does when a transition's `maxTransitions` limit is reached.
+ * Resolution order: the outcome on the transition, then the step's `onMaxTransitions`, then `FAIL`.
+ */
+export const TransitionLimitOutcomeSchema = z.discriminatedUnion('behavior', [
+  z.object({ behavior: z.literal('FAIL') }),
+  z.object({ behavior: z.literal('GO_TO_STEP'), nextStepInstanceId: z.string().min(1) }),
+  z.object({ behavior: z.literal('END_PATH') }),
+]);
+export type TransitionLimitOutcome = z.infer<typeof TransitionLimitOutcomeSchema>;
+
+/**
  * Configuration for a specific instance of a step within a flow definition.
  * It is built from the same base as StepDefinitionSchema but includes instance-specific
  * properties like position and transitions, while omitting storage metadata.
@@ -155,9 +166,13 @@ export const StepInstanceSchema = BaseStepDefinitionSchema.and(z.object({
     condition: z.string(), // Is JsonPathString but zod struggles with `.or()` in deep merges
     nextStepInstanceId: z.string().min(1),
     maxTransitions: z.number().int().min(0).optional().default(5).describe("Max Transitions|number|Maximum number of times this transition can be taken per flow execution. 0 means infinite."),
+    onMaxTransitions: TransitionLimitOutcomeSchema.optional(),
   })).optional(),
   defaultNextStepInstanceId: z.string().min(1).optional(),
   defaultNextMaxTransitions: z.number().int().min(0).optional().default(5).describe("Default Next Max Transitions|number|Maximum number of times the default transition can be taken. 0 means infinite."),
+  defaultNextOnMaxTransitions: TransitionLimitOutcomeSchema.optional(),
+  /** Applies to each transition of this step that declares no outcome of its own. */
+  onMaxTransitions: TransitionLimitOutcomeSchema.optional(),
   delay: DelayOptionsSchema.optional(),
   outputValidation: OutputValidationSchema.optional(),
   disableS3Offload: z.boolean().optional(),

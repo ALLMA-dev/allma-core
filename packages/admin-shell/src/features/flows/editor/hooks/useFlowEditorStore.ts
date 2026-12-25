@@ -16,6 +16,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { LARGE_ARROW_MARKER } from '../constants.js';
 import { type FlowDefinition, StepInstance } from '@allma/core-types';
 import { AllmaStepNode, AllmaTransitionEdge, StepNodeData } from '../types.js';
+import { retargetLimitExits, syncLimitExitEdges } from '../flow-utils.js';
 
 // The type for the flow definition stored in the editor state.
 // It includes the `name` and `description` from the metadata record for UI purposes.
@@ -30,6 +31,7 @@ export type RFState = {
     isDirty: boolean; // Global dirty flag for the entire flow
     onNodesChange: OnNodesChange;
     onEdgesChange: OnEdgesChange;
+    onEdgeUpdate: (oldEdge: AllmaTransitionEdge, connection: Connection) => void;
     onConnect: (connection: Connection) => void;
     setFlow: (flow: FlowEditorDefinition, nodes: AllmaStepNode[], edges: AllmaTransitionEdge[]) => void;
     updateNodeConfig: (nodeId: string, updatedData: Partial<StepNodeData>) => void;
@@ -126,8 +128,11 @@ const useFlowEditorStore = create<RFState>((set, get) => ({
                 const sourceNodeId = edgeToRemove.source;
                 const targetNodeId = edgeToRemove.target;
                 const originalSourceConfig = newSteps[sourceNodeId];
-    
-                if (originalSourceConfig) {
+
+                if (originalSourceConfig && edgeToRemove.data?.edgeType === 'limit') {
+                    newSteps[sourceNodeId] = retargetLimitExits(originalSourceConfig, id => (id === targetNodeId ? undefined : id));
+                    modifiedSourceNodeIds.add(sourceNodeId);
+                } else if (originalSourceConfig) {
                     let isModified = false;
                     const newSourceConfig = { ...originalSourceConfig };
     
@@ -173,7 +178,10 @@ const useFlowEditorStore = create<RFState>((set, get) => ({
                 return {
                     ...state,
                     flowDefinition: newFlowDef,
-                    edges: applyEdgeChanges(changes, edges),
+                    edges: [...modifiedSourceNodeIds].reduce(
+                        (acc, id) => syncLimitExitEdges(acc, id, newSteps[id]),
+                        applyEdgeChanges(changes, edges) as AllmaTransitionEdge[],
+                    ),
                     nodes: newNodes,
                     isDirty: true,
                 };
@@ -213,7 +221,11 @@ const useFlowEditorStore = create<RFState>((set, get) => ({
             // Logic: If there's no default next step, this new connection becomes the default.
             // Otherwise, it becomes a new conditional transition.
             if (!updatedSourceConfig.defaultNextStepInstanceId) {
-                updatedSourceConfig.defaultNextStepInstanceId = targetNodeId;
+                Object.assign(updatedSourceConfig, {
+                    defaultNextStepInstanceId: targetNodeId,
+                    defaultNextMaxTransitions: undefined,
+                    defaultNextOnMaxTransitions: undefined,
+                });
                 newEdge = { ...newEdgeBase, data: { edgeType: 'default' } };
             } else {
                 const transitions = updatedSourceConfig.transitions ? [...updatedSourceConfig.transitions] : [];
@@ -261,6 +273,24 @@ const useFlowEditorStore = create<RFState>((set, get) => ({
             };
         });
     },
+    onEdgeUpdate: (oldEdge: AllmaTransitionEdge, connection: Connection) => {
+        const { flowDefinition, updateNodeConfig, onEdgesChange, onConnect } = get();
+        const { source, target } = connection;
+        const step = flowDefinition?.steps[oldEdge.source];
+        if (!step || !source || !target) return;
+
+        const edgeType = oldEdge.data?.edgeType;
+        if (edgeType === 'limit') {
+            if (source === oldEdge.source) {
+                updateNodeConfig(source, { config: retargetLimitExits(step, id => (id === oldEdge.target ? target : id)) });
+            }
+        } else if (edgeType === 'default' && source === oldEdge.source) {
+            updateNodeConfig(source, { config: { ...step, defaultNextStepInstanceId: target } });
+        } else {
+            onEdgesChange([{ type: 'remove', id: oldEdge.id }]);
+            onConnect(connection);
+        }
+    },
     setFlow: (flowDefinition: FlowEditorDefinition, nodes: AllmaStepNode[], edges: AllmaTransitionEdge[]) => {
         const cleanNodes = nodes.map(n => ({ ...n, data: { ...n.data, isDirty: false } }));
         set({ flowDefinition, nodes: cleanNodes, edges, isDirty: false });
@@ -292,6 +322,7 @@ const useFlowEditorStore = create<RFState>((set, get) => ({
                             if (t.nextStepInstanceId === oldId) t.nextStepInstanceId = newId;
                         });
                     }
+                    newSteps[stepId] = retargetLimitExits(step, id => (id === oldId ? newId : id));
                 }
                 
                 const newFlowDef = { ...flowDefinition, steps: newSteps };
@@ -299,7 +330,7 @@ const useFlowEditorStore = create<RFState>((set, get) => ({
                     newFlowDef.startStepInstanceId = newId;
                 }
 
-                const newNodes = nodes.map(n => n.id === oldId ? { ...n, id: newId, data: { ...n.data, ...updatedData, config: newConfig, isDirty: true } } : n);
+                const newNodes = nodes.map(n => n.id === oldId ? { ...n, id: newId, data: { ...n.data, ...updatedData, config: newSteps[newId], isDirty: true } } : { ...n, data: { ...n.data, config: newSteps[n.id] ?? n.data.config } });
                 const newEdges = edges.map(e => {
                     const newEdge = { ...e };
                     if (newEdge.source === oldId) newEdge.source = newId;
@@ -332,6 +363,8 @@ const useFlowEditorStore = create<RFState>((set, get) => ({
                         newEdges.push(newDefaultEdge);
                     }
                 }
+
+                newEdges = syncLimitExitEdges(newEdges, nodeId, newConfig as StepInstance);
 
                 const newFlowDef = {
                     ...flowDefinition,
@@ -418,7 +451,7 @@ const useFlowEditorStore = create<RFState>((set, get) => ({
                         isModified = true;
                     }
                 }
-                acc[stepId] = isModified ? newStep : step;
+                acc[stepId] = retargetLimitExits((isModified ? newStep : step) as StepInstance, id => (deletedIdsSet.has(id) ? undefined : id));
                 return acc;
             }, {} as Record<string, StepInstance>);
 
@@ -433,8 +466,8 @@ const useFlowEditorStore = create<RFState>((set, get) => ({
 
             return {
                 ...state,
-                nodes: newNodes,
-                edges: newEdges,
+                nodes: newNodes.map(n => ({ ...n, data: { ...n.data, config: stepsAfterCleanup[n.id] ?? n.data.config } })),
+                edges: Object.entries(stepsAfterCleanup).reduce((acc, [id, step]) => syncLimitExitEdges(acc, id, step), newEdges),
                 flowDefinition: newFlowDef,
                 isDirty: true,
             };

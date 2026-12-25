@@ -114,7 +114,7 @@ export const StepConfigurationForm = forwardRef(function StepConfigurationForm<T
 
     const isFieldInherited = useCallback((fieldName: string): boolean => {
         if (!appliedDefinition) return false;
-        const instanceOnlyFields = ['stepInstanceId', 'displayName', 'position', 'fill', 'transitions', 'defaultNextStepInstanceId'];
+        const instanceOnlyFields = ['stepInstanceId', 'displayName', 'position', 'fill', 'transitions', 'defaultNextStepInstanceId', 'defaultNextMaxTransitions', 'defaultNextOnMaxTransitions', 'onMaxTransitions'];
         if (instanceOnlyFields.includes(fieldName)) return false;
 
         const formValue = (form.values as any)[fieldName];
@@ -174,6 +174,9 @@ export const StepConfigurationForm = forwardRef(function StepConfigurationForm<T
                         fill: currentInstance.fill,
                         transitions: currentInstance.transitions,
                         defaultNextStepInstanceId: currentInstance.defaultNextStepInstanceId,
+                        defaultNextMaxTransitions: currentInstance.defaultNextMaxTransitions,
+                        defaultNextOnMaxTransitions: currentInstance.defaultNextOnMaxTransitions,
+                        onMaxTransitions: currentInstance.onMaxTransitions,
                         stepType: fullSelectedDef.stepType,
                         displayName: fullSelectedDef.name,
                         stepDefinitionId: fullSelectedDef.id,

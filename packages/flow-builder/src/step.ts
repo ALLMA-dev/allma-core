@@ -1,4 +1,4 @@
-import type { StepType, DelayOptions, StepErrorHandler } from '@allma/core-types';
+import type { StepType, DelayOptions, StepErrorHandler, TransitionLimitOutcome } from '@allma/core-types';
 import { refId, type StepDefRef } from './refs.js';
 
 /** A progress-milestone tag attached to a step (mirrors `StepInstance.checkpoint`). */
@@ -21,6 +21,18 @@ export interface OnErrorInput {
   fallback?: StepRef;
   logLevel?: StepErrorHandler['logLevel'];
   continueOnFailure?: boolean;
+}
+
+/** What happens at a transition limit: a {@link TransitionLimitOutcome} with `target` as a typed ref. */
+export type LimitOutcomeInput =
+  | { behavior: 'FAIL' | 'END_PATH' }
+  | { behavior: 'GO_TO_STEP'; target: StepRef };
+
+export interface TransitionOptions {
+  /** How many times the transition may be taken per execution (0 = infinite, default 5). */
+  maxTransitions?: number;
+  /** What happens at that limit. Wins over the step-level `onMaxTransitions`. */
+  onMaxTransitions?: LimitOutcomeInput;
 }
 
 /**
@@ -63,17 +75,24 @@ export interface StepRef extends StepDraft {
   /** The step's `stepInstanceId` (the key it was declared under). */
   readonly id: string;
   /** Set the default (unconditional) next step. */
-  next(target: StepRef, options?: { maxTransitions?: number }): this;
+  next(target: StepRef, options?: TransitionOptions): this;
   /** Add a conditional transition. `condition` is a JSONPath expression (`$. ...`). */
-  when(condition: string, target: StepRef, options?: { maxTransitions?: number }): this;
+  when(condition: string, target: StepRef, options?: TransitionOptions): this;
+  /** What happens at the limit of each transition that declares no outcome of its own. */
+  onMaxTransitions(outcome: LimitOutcomeInput): this;
   /** Configure the error-handling policy, with a typed `fallback` ref. */
   onError(handler: OnErrorInput): this;
 }
 
-interface Transition {
+interface Transition extends TransitionOptions {
   condition: string;
   target: Step;
-  maxTransitions?: number;
+}
+
+function resolveOutcome(outcome: LimitOutcomeInput): TransitionLimitOutcome {
+  return outcome.behavior === 'GO_TO_STEP'
+    ? { behavior: outcome.behavior, nextStepInstanceId: outcome.target.id }
+    : { behavior: outcome.behavior };
 }
 
 /**
@@ -99,6 +118,8 @@ export class Step implements StepRef {
   private _forceS3Offload: boolean | undefined;
   private _defaultNext: Step | undefined;
   private _defaultNextMaxTransitions: number | undefined;
+  private _defaultNextOnMaxTransitions: LimitOutcomeInput | undefined;
+  private _onMaxTransitions: LimitOutcomeInput | undefined;
   private readonly _transitions: Transition[] = [];
   private _onError: OnErrorInput | undefined;
 
@@ -203,15 +224,22 @@ export class Step implements StepRef {
   }
 
   // --- Wiring setters (Phase 2) ---
-  next(target: StepRef, options?: { maxTransitions?: number }): this {
+  next(target: StepRef, options?: TransitionOptions): this {
     this._defaultNext = target as Step;
     if (options?.maxTransitions !== undefined) {
       this._defaultNextMaxTransitions = options.maxTransitions;
     }
+    if (options?.onMaxTransitions !== undefined) {
+      this._defaultNextOnMaxTransitions = options.onMaxTransitions;
+    }
     return this;
   }
-  when(condition: string, target: StepRef, options?: { maxTransitions?: number }): this {
-    this._transitions.push({ condition, target: target as Step, maxTransitions: options?.maxTransitions });
+  when(condition: string, target: StepRef, options?: TransitionOptions): this {
+    this._transitions.push({ ...options, condition, target: target as Step });
+    return this;
+  }
+  onMaxTransitions(outcome: LimitOutcomeInput): this {
+    this._onMaxTransitions = outcome;
     return this;
   }
   onError(handler: OnErrorInput): this {
@@ -247,6 +275,10 @@ export class Step implements StepRef {
     if (this._defaultNextMaxTransitions !== undefined) {
       instance.defaultNextMaxTransitions = this._defaultNextMaxTransitions;
     }
+    if (this._defaultNextOnMaxTransitions !== undefined) {
+      instance.defaultNextOnMaxTransitions = resolveOutcome(this._defaultNextOnMaxTransitions);
+    }
+    if (this._onMaxTransitions !== undefined) instance.onMaxTransitions = resolveOutcome(this._onMaxTransitions);
     if (this._transitions.length > 0) {
       instance.transitions = this._transitions.map((t) => {
         const transition: Record<string, unknown> = {
@@ -254,6 +286,7 @@ export class Step implements StepRef {
           nextStepInstanceId: t.target.id,
         };
         if (t.maxTransitions !== undefined) transition.maxTransitions = t.maxTransitions;
+        if (t.onMaxTransitions !== undefined) transition.onMaxTransitions = resolveOutcome(t.onMaxTransitions);
         return transition;
       });
     }

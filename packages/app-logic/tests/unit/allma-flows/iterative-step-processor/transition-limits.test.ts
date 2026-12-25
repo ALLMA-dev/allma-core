@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PermanentStepError } from '@allma/core-types';
+import { PermanentStepError, type FlowRuntimeState, type StepInstance, type TransitionEvaluationEvent } from '@allma/core-types';
 import { enforceTransitionLimits } from '../../../../src/allma-flows/iterative-step-processor/transition-limits.js';
 import { makeStepInstance, makeRuntimeState } from '../../_helpers/fixtures.js';
 
@@ -60,5 +60,56 @@ describe('enforceTransitionLimits', () => {
     const rt = makeRuntimeState();
     enforceTransitionLimits(step, 'X', { type: 'CONDITION', condition: '$.unmatched' }, rt, cid);
     expect(rt.transitionCounts!['s1_to_X']).toBe(1);
+  });
+});
+
+describe('enforceTransitionLimits at a limit with a declared outcome', () => {
+  const goTo = (nextStepInstanceId: string) => ({ behavior: 'GO_TO_STEP' as const, nextStepInstanceId });
+  const conditional = (over: object = {}) => ({ condition: '$.a', nextStepInstanceId: 'loop', maxTransitions: 1, ...over });
+  const COUNTS = { s1_default: 1, s1_transition_0: 1, s1_to_loop: 5 };
+
+  const enforce = (step: Partial<StepInstance>, type: 'DEFAULT' | 'CONDITION', rt: FlowRuntimeState) => {
+    const details: TransitionEvaluationEvent = { type, ...(type === 'CONDITION' && { condition: '$.a' }), chosenNextStepId: 'loop' };
+    const result = enforceTransitionLimits(
+      makeStepInstance({ stepInstanceId: 's1', defaultNextStepInstanceId: 'loop', defaultNextMaxTransitions: 1, ...step } as Partial<StepInstance>),
+      'loop', details, rt, cid,
+    );
+    return { result, details };
+  };
+
+  it.each([
+    ['default edge', 'DEFAULT', { defaultNextOnMaxTransitions: goTo('exit') }, 'exit'],
+    ['conditional edge', 'CONDITION', { transitions: [conditional({ onMaxTransitions: goTo('exit') })] }, 'exit'],
+    ['step level for a silent default edge', 'DEFAULT', { onMaxTransitions: goTo('exit') }, 'exit'],
+    ['step level for a silent conditional edge', 'CONDITION', { transitions: [conditional()], onMaxTransitions: goTo('exit') }, 'exit'],
+    ['step level for an unmatched condition', 'CONDITION', { transitions: [], onMaxTransitions: goTo('exit') }, 'exit'],
+    ['edge wins over step level', 'DEFAULT', { defaultNextOnMaxTransitions: { behavior: 'END_PATH' }, onMaxTransitions: goTo('exit') }, undefined],
+  ] as const)('%s', (_name, type, step, expected) => {
+    const rt = makeRuntimeState({ transitionCounts: { ...COUNTS } });
+
+    const { result, details } = enforce(step as unknown as Partial<StepInstance>, type, rt);
+
+    expect(result).toEqual({ nextStepId: expected, limitReached: true });
+    expect(details).toMatchObject({ type: 'MAX_TRANSITIONS_REACHED', chosenNextStepId: expected });
+    expect(rt.transitionCounts).toEqual(COUNTS);
+  });
+
+  it('an explicit FAIL on the edge wins over a step-level exit', () => {
+    const rt = makeRuntimeState({ transitionCounts: { ...COUNTS } });
+    expect(() => enforce({ defaultNextOnMaxTransitions: { behavior: 'FAIL' }, onMaxTransitions: goTo('exit') }, 'DEFAULT', rt)).toThrow(PermanentStepError);
+  });
+
+  it('fails when an exit returns to its exhausted transition without a counted transition in between', () => {
+    const rt = makeRuntimeState({ transitionCounts: { ...COUNTS } });
+    const exhausted = { defaultNextOnMaxTransitions: goTo('s1') };
+    const counted = makeStepInstance({ stepInstanceId: 's2', defaultNextMaxTransitions: 2 });
+    const unlimited = makeStepInstance({ stepInstanceId: 's3', defaultNextMaxTransitions: 0 });
+
+    enforce(exhausted, 'DEFAULT', rt);
+    enforceTransitionLimits(counted, 's1', { type: 'DEFAULT' }, rt, cid);
+    expect(enforce(exhausted, 'DEFAULT', rt).result.nextStepId).toBe('s1');
+
+    enforceTransitionLimits(unlimited, 's1', { type: 'DEFAULT' }, rt, cid);
+    expect(() => enforce(exhausted, 'DEFAULT', rt)).toThrow(PermanentStepError);
   });
 });

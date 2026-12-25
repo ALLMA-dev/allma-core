@@ -184,6 +184,25 @@ describe('handleParallelAggregation', () => {
     ]);
   });
 
+  it('continues at the declared exit when the fork step reaches its transition limit', async () => {
+    const runtimeState = makeRuntimeState({ enableExecutionLogs: true, transitionCounts: { parallel_default: 1 } });
+    const limited = flow({
+      defaultNextStepInstanceId: 'loop',
+      defaultNextMaxTransitions: 1,
+      defaultNextOnMaxTransitions: { behavior: 'GO_TO_STEP', nextStepInstanceId: 'exit' },
+    } as Partial<StepInstance>);
+
+    const { nextStepId } = await handleParallelAggregation(
+      aggInput([{ branchId: 'b1', output: { v: 1 } }] as BranchResult[], collect), runtimeState, limited, 'corr',
+    );
+
+    expect(nextStepId).toBe('exit');
+    expect(mockedLogger.logStepExecution).toHaveBeenCalledWith(expect.objectContaining({
+      stepInstanceId: 'parallel',
+      logDetails: { transitionEvaluation: expect.objectContaining({ type: 'MAX_TRANSITIONS_REACHED', chosenNextStepId: 'exit' }) },
+    }));
+  });
+
   it('merges branch objects with the MERGE_OBJECTS strategy', async () => {
     const runtimeState = makeRuntimeState({ currentContextData: {} });
     const input = aggInput(

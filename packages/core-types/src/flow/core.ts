@@ -4,7 +4,7 @@ import { StepTypeSchema } from '../common/enums.js';
 import { LlmParametersSchema, LlmParameters } from '../llm/index.js';
 import { OnCompletionActionSchema, OnCompletionAction } from './actions.js';
 import { StepErrorHandlerSchema, StepErrorHandler } from '../steps/common.js';
-import { StepInstanceSchema, StepInstance } from '../steps/definitions.js';
+import { StepInstanceSchema, StepInstance, TransitionLimitOutcome } from '../steps/definitions.js';
 
 export { OutputValidationSchema, type OutputValidation } from '../steps/common.js';
 
@@ -114,6 +114,15 @@ const validateFlowCrossReferences = (data: FlowCrossReferenceTarget, ctx: z.Refi
 
   // The `data.steps` object is now guaranteed by Zod to be a record of valid StepInstances.
   Object.entries(data.steps).forEach(([stepId, step]: [string, StepInstance]) => {
+    const checkLimitOutcomeTarget = (path: (string | number)[], outcome: TransitionLimitOutcome | undefined): void => {
+      if (outcome?.behavior === 'GO_TO_STEP' && !data.steps[outcome.nextStepInstanceId]) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Limit exit target '${outcome.nextStepInstanceId}' does not exist in this flow.`,
+          path: ["steps", stepId, ...path, "nextStepInstanceId"]
+        });
+      }
+    };
     step.transitions?.forEach((t, i) => {
       if (!data.steps[t.nextStepInstanceId]) {
         ctx.addIssue({
@@ -122,7 +131,10 @@ const validateFlowCrossReferences = (data: FlowCrossReferenceTarget, ctx: z.Refi
           path: ["steps", stepId, "transitions", i, "nextStepInstanceId"]
         });
       }
+      checkLimitOutcomeTarget(["transitions", i, "onMaxTransitions"], t.onMaxTransitions);
     });
+    checkLimitOutcomeTarget(["defaultNextOnMaxTransitions"], step.defaultNextOnMaxTransitions);
+    checkLimitOutcomeTarget(["onMaxTransitions"], step.onMaxTransitions);
     if (step.defaultNextStepInstanceId && !data.steps[step.defaultNextStepInstanceId]) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

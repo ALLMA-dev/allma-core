@@ -40,10 +40,15 @@ The `FlowDefinition` is the core JSON object that declaratively defines an entir
       "transitions": [
         {
           "condition": "$.json.path.to.evaluate",
-          "nextStepInstanceId": "string"
+          "nextStepInstanceId": "string",
+          "maxTransitions": "number (optional, default 5)",
+          "onMaxTransitions": { "behavior": "FAIL | GO_TO_STEP | END_PATH", "nextStepInstanceId": "string (GO_TO_STEP only)" }
         }
       ],
       "defaultNextStepInstanceId": "string (optional)",
+      "defaultNextMaxTransitions": "number (optional, default 5)",
+      "defaultNextOnMaxTransitions": { "behavior": "...", "nextStepInstanceId": "..." },
+      "onMaxTransitions": { "behavior": "...", "nextStepInstanceId": "..." },
       "onError": {
         "retries": { "...": "..." },
         "retryOnContentError": { "...": "..." },
@@ -93,9 +98,47 @@ These properties are available on almost every step type.
 | `inputMappings`             | `Record<string, string>` |    No    | Defines how data from the Flow Context is mapped to this step's input. Keys are target paths, values are source JSONPaths.                        |
 | `outputMappings`            | `Record<string, string>` |    No    | Defines how data from this step's output is merged back into the Flow Context. Keys are target JSONPaths, values are source JSONPaths.            |
 | `literals`                  | `Record<string, any>`  |    No    | Provides static, hard-coded values to the step's input. Merged with `inputMappings`.                                                               |
-| `transitions`               | `Transition[]`         |    No    | An array of conditional transitions. The first condition that evaluates to `true` determines the next step.                                        |
+| `transitions`               | `Transition[]`         |    No    | An array of conditional transitions. The first condition that evaluates to `true` determines the next step. See [Transition limits](#transition-limits). |
 | `defaultNextStepInstanceId` | `string`               |    No    | The next step to execute if no `transitions` are met. Required if the step is not a terminal step (like `END_FLOW`).                              |
+| `defaultNextMaxTransitions` | `number`               |    No    | How many times the default transition may be taken per execution. The default is 5. `0` removes the limit. |
+| `defaultNextOnMaxTransitions` | `object`             |    No    | What happens when the default transition reaches its limit. See [Transition limits](#transition-limits). |
+| `onMaxTransitions`          | `object`               |    No    | What happens when a transition of this step reaches its limit and declares no outcome of its own. See [Transition limits](#transition-limits). |
 | `onError`                   | `object`               |    No    | Configures retry and fallback behavior. See details below.                                                                                         |
+
+### Transition limits
+
+A flow can loop: a transition can lead back to an earlier step. The engine counts how often each transition is taken in one execution. When a transition has reached its limit and would be taken again, the engine applies a limit outcome instead. This is how a bounded loop ends.
+
+Each entry of `transitions` has these properties:
+
+| Property             | Type     | Required | Description |
+| -------------------- | -------- | :------: | ----------- |
+| `condition`          | `string` |   Yes    | The JSONPath condition to evaluate. |
+| `nextStepInstanceId` | `string` |   Yes    | The next step when the condition is true. |
+| `maxTransitions`     | `number` |    No    | How many times this transition may be taken per execution. The default is 5. `0` removes the limit. |
+| `onMaxTransitions`   | `object` |    No    | What happens at the limit. |
+
+A limit outcome has a `behavior`:
+
+| `behavior`   | Result at the limit |
+| ------------ | ------------------- |
+| `FAIL`       | The step fails with a `PermanentStepError`, and the flow goes to the `onError.fallbackStepInstanceId` of the step, if it has one. `onError.retries` and `onError.continueOnFailure` do not apply. This is the default. |
+| `GO_TO_STEP` | The flow continues at `nextStepInstanceId`, which must be a step of the flow. |
+| `END_PATH`   | The path ends as if the step had no next step. In a parallel branch, only that branch ends. |
+
+The engine uses the first outcome that is declared:
+
+1. The outcome of the transition: `transitions[].onMaxTransitions`, or `defaultNextOnMaxTransitions` for the default transition.
+2. The `onMaxTransitions` of the step.
+3. `FAIL`.
+
+Rules for the limits:
+
+- The execution log of the step shows `MAX_TRANSITIONS_REACHED` and the step that the flow continued at.
+- A limit exit does not count as a transition and has no limit of its own. If an exit leads back to the same exhausted transition, and no transition with a limit was taken in between, the step fails. Point the exit at a step outside the loop.
+- Each parallel branch and each sub-flow has its own counts. A redrive starts with new counts.
+
+For an example, see [How a bounded loop ends](../how-to-guides/advanced-error-handling.md#scenario-4-how-a-bounded-loop-ends).
 
 ### The `onError` Object
 
