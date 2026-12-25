@@ -8,6 +8,8 @@ title: flatten-array
 
 A data transformation module that flattens a nested array or extracts properties from an array of objects into a new, flat array.
 
+To add items to a list, use [`system/list-append`](./list-append.md).
+
 ---
 
 ### Configuration Parameters (via Input Mappings)

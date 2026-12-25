@@ -70,9 +70,9 @@ Unit tests, little or no mocking:
   `null`/`undefined`, truthiness, compound `if/else-if/else`, malformed expressions.
 - `utils/template-renderer.ts` + `template-service.ts` — Handlebars pass, JSONPath pass,
   nested/recursive rendering, non-string passthrough, missing variables.
-- `data-transformers/*` (7 files) — table-driven cases per transformer
+- `data-transformers/*` (9 files) — table-driven cases per transformer
   (array-aggregator, compose-object, date-time-calculator, flatten-array, generate-array,
-  generate-uuid, join-data).
+  generate-uuid, join-data, list-append, counter-increment).
 - `iterative-step-processor/{transition-resolver,transition-limits,error-handler}.ts` —
   transition resolution, transition caps, retry/fallback + content-based-retry
   classification.

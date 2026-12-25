@@ -214,4 +214,6 @@ export const SYSTEM_STEP_DEFINITIONS: Pick<StepDefinition, 'id' | 'name' | 'step
   { id: 'system-file-download', name: 'File Download', stepType: StepTypeSchema.enum.FILE_DOWNLOAD, moduleIdentifier: SystemModuleIdentifiers.FILE_DOWNLOAD },
   { id: 'system-join-data', name: 'Join Data', stepType: StepTypeSchema.enum.DATA_TRANSFORMATION, moduleIdentifier: SystemModuleIdentifiers.JOIN_DATA },
   { id: 'system-generate-uuid', name: 'Generate UUID', stepType: StepTypeSchema.enum.DATA_TRANSFORMATION, moduleIdentifier: SystemModuleIdentifiers.GENERATE_UUID },
+  { id: 'system-list-append', name: 'List Append', stepType: StepTypeSchema.enum.DATA_TRANSFORMATION, moduleIdentifier: SystemModuleIdentifiers.LIST_APPEND },
+  { id: 'system-counter-increment', name: 'Counter Increment', stepType: StepTypeSchema.enum.DATA_TRANSFORMATION, moduleIdentifier: SystemModuleIdentifiers.COUNTER_INCREMENT },
 ];

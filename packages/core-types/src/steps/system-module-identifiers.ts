@@ -31,6 +31,8 @@ export const SystemModuleIdentifiers = {
     FILE_DOWNLOAD: 'system/file-download',
     JOIN_DATA: 'system/join-data',
     GENERATE_UUID: 'system/generate-uuid',
+    LIST_APPEND: 'system/list-append',
+    COUNTER_INCREMENT: 'system/counter-increment',
 } as const;
 
 /**

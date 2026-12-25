@@ -92,6 +92,8 @@ export const MODULE_STEP_TYPE: Record<string, StepType> = {
   [SystemModuleIdentifiers.GENERATE_ARRAY]: StepType.DATA_TRANSFORMATION,
   [SystemModuleIdentifiers.JOIN_DATA]: StepType.DATA_TRANSFORMATION,
   [SystemModuleIdentifiers.GENERATE_UUID]: StepType.DATA_TRANSFORMATION,
+  [SystemModuleIdentifiers.LIST_APPEND]: StepType.DATA_TRANSFORMATION,
+  [SystemModuleIdentifiers.COUNTER_INCREMENT]: StepType.DATA_TRANSFORMATION,
 };
 
 /** Returns the registry `customConfig` schema for a module, or `undefined` if opaque. */

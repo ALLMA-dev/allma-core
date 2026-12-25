@@ -8,6 +8,8 @@ title: array-aggregator
 
 A data transformation module that performs a numerical aggregation (`min`, `max`, `sum`, `avg`) on an array of numbers or an array of objects containing numbers.
 
+To add a step to a counter, use [`system/counter-increment`](./counter-increment.md).
+
 ---
 
 ### Configuration Parameters (via Input Mappings)

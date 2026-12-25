@@ -37,6 +37,8 @@ import {
   GenerateArrayCustomConfigSchema,
   JoinDataCustomConfigSchema,
   GenerateUuidCustomConfigSchema,
+  ListAppendCustomConfigSchema,
+  CounterIncrementCustomConfigSchema,
 } from '@allma/core-types';
 import { Step, type StepDraft } from './step.js';
 import { MODULE_STEP_TYPE } from './registry.js';
@@ -198,6 +200,12 @@ export const joinData = (customConfig: z.input<typeof JoinDataCustomConfigSchema
 export const generateUuid = (customConfig: z.input<typeof GenerateUuidCustomConfigSchema>): StepDraft =>
   moduleStep(SystemModuleIdentifiers.GENERATE_UUID, customConfig);
 
+export const listAppend = (customConfig: z.input<typeof ListAppendCustomConfigSchema>): StepDraft =>
+  moduleStep(SystemModuleIdentifiers.LIST_APPEND, customConfig);
+
+export const counterIncrement = (customConfig: z.input<typeof CounterIncrementCustomConfigSchema>): StepDraft =>
+  moduleStep(SystemModuleIdentifiers.COUNTER_INCREMENT, customConfig);
+
 /**
  * Registry of typed-payload factories keyed by `StepType`. Used by the
  * completeness test to assert every non-module `StepType` has a factory, so a
@@ -253,4 +261,6 @@ export const MODULE_WRAPPERS: Record<string, (config: never) => StepDraft> = {
   [SystemModuleIdentifiers.GENERATE_ARRAY]: generateArray,
   [SystemModuleIdentifiers.JOIN_DATA]: joinData,
   [SystemModuleIdentifiers.GENERATE_UUID]: generateUuid,
+  [SystemModuleIdentifiers.LIST_APPEND]: listAppend,
+  [SystemModuleIdentifiers.COUNTER_INCREMENT]: counterIncrement,
 };
