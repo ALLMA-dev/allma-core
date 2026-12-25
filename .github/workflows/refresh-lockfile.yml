@@ -1,0 +1,112 @@
+name: Refresh lockfile
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: refresh-lockfile
+
+permissions: {}
+
+env:
+  BRANCH: chore/refresh-lockfile
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+    outputs:
+      sha: ${{ steps.pr.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # This job holds a write token, so it must not run package code: no install, no scripts.
+      - name: Refresh package-lock.json
+        run: npm update --package-lock-only --ignore-scripts
+
+      - name: Open or update the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "The lockfile is already up to date." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git show HEAD:package-lock.json > "$RUNNER_TEMP/old.json"
+          {
+            echo "This pull request moves \`package-lock.json\` to the newest versions that the current ranges allow."
+            echo "No \`package.json\` changed, so no published manifest changed and no changeset is needed."
+            echo
+            echo "The \`build-and-test\` status comes from [this workflow run]($RUN_URL). The next run overwrites this branch."
+            echo
+            echo "| Package | From | To |"
+            echo "| --- | --- | --- |"
+            jq -rn --slurpfile old "$RUNNER_TEMP/old.json" --slurpfile new package-lock.json '
+              def versions:
+                [.packages | to_entries[] | select((.key | contains("node_modules/")) and .value.version)
+                  | {name: (.key | sub("^.*node_modules/"; "")), version: .value.version}]
+                | group_by(.name)
+                | map({key: .[0].name, value: (map(.version) | unique | join(", "))})
+                | from_entries;
+              ($old[0] | versions) as $from | ($new[0] | versions) as $to
+              | ($from + $to | keys[]) | select($from[.] != $to[.])
+              | "| \(.) | \($from[.] // "-") | \($to[.] // "-") |"'
+          } > "$RUNNER_TEMP/body.md"
+
+          title="chore(deps): refresh package-lock.json within the current ranges"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "$title" -- package-lock.json
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          sha=$(git rev-parse HEAD)
+
+          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f title="$title" -F body=@"$RUNNER_TEMP/body.md" --silent
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f state=pending -f context=build-and-test -f target_url="$RUN_URL" --silent
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  build-and-test:
+    needs: refresh
+    if: needs.refresh.outputs.sha != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.refresh.outputs.sha }}
+
+  # A pull request does not show the checks of a scheduled or dispatched run, but it shows a commit status.
+  report:
+    needs: [refresh, build-and-test]
+    if: always() && needs.refresh.outputs.sha != ''
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Report the result on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.refresh.outputs.sha }}
+          STATE: ${{ needs.build-and-test.result == 'success' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context=build-and-test -f target_url="$RUN_URL" --silent
