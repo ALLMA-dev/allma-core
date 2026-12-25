@@ -53,8 +53,13 @@ export function StatisticsPage() {
   const tokens7d = useMemo(() => {
     const buckets = data?.last7Days.byStepType ?? [];
     return buckets.reduce(
-      (acc, b) => ({ input: acc.input + b.inputTokens, output: acc.output + b.outputTokens }),
-      { input: 0, output: 0 },
+      (acc, b) => ({
+        input: acc.input + b.inputTokens,
+        output: acc.output + b.outputTokens,
+        cacheRead: acc.cacheRead + (b.cachedInputTokens ?? 0),
+        cacheWrite: acc.cacheWrite + (b.cacheWriteInputTokens ?? 0),
+      }),
+      { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     );
   }, [data]);
 
@@ -96,11 +101,12 @@ export function StatisticsPage() {
       )}
       {data && (
         <>
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} mb="xl">
+          <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} mb="xl">
             <StatCard title="Steps (24h)" value={data.last24Hours.totalSteps} icon={<IconStack2 />} />
             <StatCard title="Steps (7d)" value={data.last7Days.totalSteps} icon={<IconClock />} />
             <StatCard title="Failures (7d)" value={fails7d} icon={<IconX />} color={fails7d > 0 ? 'red.6' : undefined} />
             <StatCard title="Tokens (7d) in / out" value={`${tokens7d.input} / ${tokens7d.output}`} icon={<IconCoin />} />
+            <StatCard title="Cache tokens (7d) read / write" value={`${tokens7d.cacheRead} / ${tokens7d.cacheWrite}`} icon={<IconCoin />} />
           </SimpleGrid>
 
           <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="xl" mb="xl">

@@ -333,6 +333,9 @@ export class GeminiAdapter implements LlmProviderAdapter {
             tokenUsage: {
               inputTokens: response.usageMetadata?.promptTokenCount || 0,
               outputTokens: response.usageMetadata?.candidatesTokenCount || 0,
+              ...(response.usageMetadata?.cachedContentTokenCount !== undefined && {
+                cachedInputTokens: response.usageMetadata.cachedContentTokenCount,
+              }),
             },
             ...(groundingMetadata && { groundingMetadata }),
             ...(toolCalls.length > 0 && { toolCalls }),

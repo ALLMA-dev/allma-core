@@ -191,7 +191,7 @@ internal — free to move, rename or delete without a major bump.
 ### Persisted and wire contracts — breaking even when no type changes
 
 - **DynamoDB item shapes.** Single-table, `PK`/`SK` composite keys, schemas in
-  `packages/core-types/src/storage/index.ts`. Four tables, ten GSIs, in
+  `packages/core-types/src/storage/index.ts`. Four tables, eleven GSIs, in
   `packages/core-cdk/lib/constructs/data-stores.ts`; a new query pattern may need a new GSI — a table
   update, not a code change.
 - **Step Functions payloads** between the orchestrator and

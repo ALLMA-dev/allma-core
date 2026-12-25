@@ -120,6 +120,24 @@ export interface LlmToolCallRequest {
     args: Record<string, any>;
 }
 
+/** A run of rendered prompt text. `cachePoint` marks the end of a prefix that the provider may cache. */
+export interface LlmPromptSegment {
+    text: string;
+    cachePoint?: boolean;
+}
+
+/**
+ * Token counts of one LLM call. The cache counts are absent when the provider reports none.
+ * `inputTokens` keeps the provider's own meaning: Bedrock excludes cached tokens, Gemini includes them.
+ */
+export const LlmTokenUsageSchema = z.object({
+    inputTokens: z.number().int().optional(),
+    outputTokens: z.number().int().optional(),
+    cachedInputTokens: z.number().int().optional(),
+    cacheWriteInputTokens: z.number().int().optional(),
+});
+export type LlmTokenUsage = z.infer<typeof LlmTokenUsageSchema>;
+
 /**
  * Standardized input for any LLM provider adapter.
  */
@@ -127,6 +145,8 @@ export interface LlmGenerationRequest {
     provider: LLMProviderType;
     modelId: string;
     prompt: string;
+    /** Present only when the prompt has a cache point. The segment texts always join to exactly `prompt`. */
+    promptSegments?: LlmPromptSegment[];
     /** Optional resolved media (images/PDFs) to send alongside the text prompt. */
     media?: LlmMediaContent[];
     temperature?: number;
@@ -150,10 +170,7 @@ export interface LlmGenerationResponse {
     provider: LLMProviderType;
     modelUsed: string;
     responseText: string | null;
-    tokenUsage?: {
-      inputTokens?: number;
-      outputTokens?: number;
-    };
+    tokenUsage?: LlmTokenUsage;
     safetyFlagged?: boolean;
     safetyDetails?: any;
     errorMessage?: string;

@@ -12,11 +12,24 @@ import {
     LlmGenerationRequest,
     LlmGenerationResponse,
     LlmFunctionTool,
+    LlmPromptSegment,
+    LlmTokenUsage,
     LlmToolCallRequest,
     PermanentStepError,
     TransientStepError
 } from '@allma/core-types';
 import { log_info, log_debug, log_error, log_warn } from '@allma/core-sdk';
+
+// https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
+const MAX_CACHE_POINTS = 4;
+/** Claude 3.7 and later. */
+const ANTHROPIC_CACHING_MODELS = /claude-(?!v\d|instant|3-(?!7))/;
+const NOVA_CACHING_MODELS = /nova-(micro|lite|pro|2-lite)/;
+
+const cacheUsage = (read?: number, write?: number): Pick<LlmTokenUsage, 'cachedInputTokens' | 'cacheWriteInputTokens'> => ({
+    ...(typeof read === 'number' && { cachedInputTokens: read }),
+    ...(typeof write === 'number' && { cacheWriteInputTokens: write }),
+});
 
 /**
  * Adapter for invoking AI models through AWS Bedrock.
@@ -102,6 +115,24 @@ export class BedrockAdapter implements LlmProviderAdapter {
     }
 
     /**
+     * Returns the prompt split at its cache points, or undefined when the model gets the plain prompt.
+     * Text after the last permitted cache point is still sent, without a marker.
+     */
+    private getCacheableSegments(request: LlmGenerationRequest, cachingModels: RegExp): LlmPromptSegment[] | undefined {
+        const { promptSegments, modelId, correlationId } = request;
+        if (!promptSegments) return undefined;
+        if (!cachingModels.test(modelId)) {
+            log_debug('Model has no prompt caching; sending the prompt without cache points.', { modelId }, correlationId);
+            return undefined;
+        }
+        let cachePoints = 0;
+        return promptSegments.map(({ text, cachePoint }) => ({
+            text,
+            cachePoint: cachePoint === true && ++cachePoints <= MAX_CACHE_POINTS,
+        }));
+    }
+
+    /**
      * Builds the JSON payload for an Anthropic Claude model on Bedrock.
      * @param request - The standardized LlmGenerationRequest.
      * @returns A stringified JSON payload.
@@ -111,10 +142,18 @@ export class BedrockAdapter implements LlmProviderAdapter {
 
         const anthropicVersion = request.customConfig?.anthropic_version || 'bedrock-2023-05-31';
 
-        // With media present, `content` must be an array of typed blocks (media first, then text).
-        // Without media we keep the simple string form for backward compatibility.
-        const content = media && media.length > 0
-            ? [...media.map((m) => this.buildAnthropicMediaBlock(m)), { type: 'text', text: prompt }]
+        // With media or cache points, `content` must be an array of typed blocks (media first, then text).
+        // Otherwise we keep the simple string form for backward compatibility.
+        const segments = this.getCacheableSegments(request, ANTHROPIC_CACHING_MODELS);
+        const content = segments || (media && media.length > 0)
+            ? [
+                ...(media ?? []).map((m) => this.buildAnthropicMediaBlock(m)),
+                ...(segments ?? [{ text: prompt }]).map(({ text, cachePoint }: LlmPromptSegment) => ({
+                    type: 'text',
+                    text,
+                    ...(cachePoint && { cache_control: { type: 'ephemeral' } }),
+                })),
+            ]
             : prompt;
 
         const payload: any = {
@@ -164,7 +203,7 @@ export class BedrockAdapter implements LlmProviderAdapter {
      */
     private parseAnthropicResponse(responseBody: any): {
         responseText: string;
-        tokenUsage: { inputTokens: number; outputTokens: number };
+        tokenUsage: LlmTokenUsage;
         toolCalls?: LlmToolCallRequest[];
     } {
         const contentBlocks: any[] = responseBody.content ?? [];
@@ -189,6 +228,7 @@ export class BedrockAdapter implements LlmProviderAdapter {
         const tokenUsage = {
             inputTokens: responseBody.usage?.input_tokens ?? 0,
             outputTokens: responseBody.usage?.output_tokens ?? 0,
+            ...cacheUsage(responseBody.usage?.cache_read_input_tokens, responseBody.usage?.cache_creation_input_tokens),
         };
         return {
             responseText,
@@ -205,11 +245,15 @@ export class BedrockAdapter implements LlmProviderAdapter {
      */
     private buildAmazonPayload(request: LlmGenerationRequest): string {
         const { prompt, maxOutputTokens, stopSequences, seed } = request;
+        const segments = this.getCacheableSegments(request, NOVA_CACHING_MODELS) ?? [{ text: prompt }];
         const payload: any = {
             // The top-level structure now requires a 'messages' array.
             messages: [{
                 role: 'user',
-                content: [{ text: prompt }]
+                content: segments.map(({ text, cachePoint }: LlmPromptSegment) => ({
+                    text,
+                    ...(cachePoint && { cachePoint: { type: 'default' } }),
+                })),
             }],
             // Inference parameters are nested under 'inferenceConfiguration'.
             inferenceConfig: {
@@ -253,7 +297,7 @@ export class BedrockAdapter implements LlmProviderAdapter {
      */
     private parseAmazonResponse(responseBody: any): {
         responseText: string;
-        tokenUsage: { inputTokens: number; outputTokens: number };
+        tokenUsage: LlmTokenUsage;
         toolCalls?: LlmToolCallRequest[];
     } {
         // The content blocks (text, toolUse, reasoningContent) are nested inside the 'output' object, in any order.
@@ -270,6 +314,11 @@ export class BedrockAdapter implements LlmProviderAdapter {
         const tokenUsage = {
             inputTokens: responseBody.usage?.inputTokens ?? 0,
             outputTokens: responseBody.usage?.outputTokens ?? 0,
+            // InvokeModel and Converse use different names for the same counts.
+            ...cacheUsage(
+                responseBody.usage?.cacheReadInputTokenCount ?? responseBody.usage?.cacheReadInputTokens,
+                responseBody.usage?.cacheWriteInputTokenCount ?? responseBody.usage?.cacheWriteInputTokens,
+            ),
         };
         return { responseText, tokenUsage, toolCalls };
     }
@@ -326,7 +375,7 @@ export class BedrockAdapter implements LlmProviderAdapter {
      */
     private parseOpenaiResponse(responseBody: any): {
         responseText: string;
-        tokenUsage: { inputTokens: number; outputTokens: number };
+        tokenUsage: LlmTokenUsage;
         toolCalls?: LlmToolCallRequest[];
     } {
         const message = responseBody.choices?.[0]?.message;
@@ -395,7 +444,7 @@ export class BedrockAdapter implements LlmProviderAdapter {
         let body: string;
         let responseParser: (body: any) => {
             responseText: string;
-            tokenUsage: { inputTokens: number; outputTokens: number };
+            tokenUsage: LlmTokenUsage;
             toolCalls?: LlmToolCallRequest[];
         };
 

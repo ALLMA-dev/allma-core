@@ -1,4 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
+import { S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBDocumentClient, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { ExecutionLoggerPayload } from '@allma/core-types';
 import { mockClient, resetAwsClientMocks } from '../_helpers/aws-mock.js';
@@ -11,10 +13,15 @@ import { mockClient, resetAwsClientMocks } from '../_helpers/aws-mock.js';
 
 vi.hoisted(() => {
     process.env.ALLMA_FLOW_EXECUTION_LOG_TABLE_NAME = 'exec-log-table';
+    process.env.ALLMA_EXECUTION_TRACES_BUCKET_NAME = 'traces';
+    process.env.EXECUTION_LOGGER_LAMBDA_ARN = 'arn:aws:lambda:us-east-1:123456789012:function:logger';
 });
 
 const { handler } = await import('../../../src/allma-core/execution-logger.js');
+const { executionLoggerClient } = await import('../../../src/allma-core/execution-logger-client.js');
 const ddbMock = mockClient(DynamoDBDocumentClient);
+const lambdaMock = mockClient(LambdaClient);
+mockClient(S3Client);
 
 const invoke = (payload: ExecutionLoggerPayload) => handler(payload, {} as never, (() => undefined) as never);
 
@@ -67,6 +74,32 @@ describe('CREATE_METADATA', () => {
         expect(item.executionKind).toBe('SYNC_SUBFLOW');
         expect(item.rootFlowExecutionId).toBe('11111111-1111-1111-1111-111111111111');
         expect(item.tree_sort_key).toBe('0001#s3#22222222-2222-2222-2222-222222222222');
+    });
+});
+
+describe('LOG_STEP_EXECUTION', () => {
+    it.each([
+        [{ cachedInputTokens: 3000, cacheWriteInputTokens: 0 }, true],
+        [{ cachedInputTokens: 0, cacheWriteInputTokens: 1500 }, true],
+        [{ cachedInputTokens: 0, cacheWriteInputTokens: 0 }, false],
+        [{}, false],
+    ])('stores cache counts %j from client to item, in the sparse index: %s', async (cacheCounts, indexed) => {
+        resetAwsClientMocks(lambdaMock);
+        const startTime = '2026-06-27T00:00:00.000Z';
+        await executionLoggerClient.logStepExecution({
+            flowExecutionId: '11111111-1111-1111-1111-111111111111',
+            stepInstanceId: 'llm',
+            stepType: 'LLM_INVOCATION',
+            status: 'COMPLETED',
+            startTime,
+            eventTimestamp: '2026-06-27T00:00:05.000Z',
+            ...cacheCounts,
+        });
+        await invoke(JSON.parse(lambdaMock.commandCalls(InvokeCommand)[0].args[0].input.Payload as string));
+
+        const item = ddbMock.commandCalls(PutCommand)[0].args[0].input.Item as any;
+        expect(item).toMatchObject(cacheCounts);
+        expect(item.cacheUsageTime).toBe(indexed ? startTime : undefined);
     });
 });
 

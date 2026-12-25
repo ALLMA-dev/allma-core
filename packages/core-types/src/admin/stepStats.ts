@@ -15,6 +15,8 @@ export const StepTypeBucketSchema = z.object({
   avgDurationMs: z.number(),
   inputTokens: z.number().int(),
   outputTokens: z.number().int(),
+  cachedInputTokens: z.number().int().optional(),
+  cacheWriteInputTokens: z.number().int().optional(),
 });
 export type StepTypeBucket = z.infer<typeof StepTypeBucketSchema>;
 

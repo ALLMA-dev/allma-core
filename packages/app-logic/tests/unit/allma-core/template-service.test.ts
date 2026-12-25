@@ -47,6 +47,22 @@ describe('TemplateService.render — basics', () => {
   });
 });
 
+describe('TemplateService.renderPromptSegments', () => {
+  it.each([
+    ['no marker', 'Hi {{name}}', { name: 'Ada' }, [{ text: 'Hi Ada' }]],
+    ['splits at the marker', 'Rules {{name}}\n{{cachePoint}}\nData', { name: 'Ada' }, [{ text: 'Rules Ada\n', cachePoint: true }, { text: '\nData' }]],
+    ['leading marker adds no empty block', '{{cachePoint}}Data', {}, [{ text: 'Data' }]],
+    ['whitespace between markers joins the next block', 'A{{cachePoint}}\n{{cachePoint}}B', {}, [{ text: 'A', cachePoint: true }, { text: '\nB' }]],
+    ['trailing whitespace joins the last block', 'A{{cachePoint}}\n', {}, [{ text: 'A\n', cachePoint: true }]],
+    ['context text cannot add a marker', 'A{{x}}', { x: '{{cachePoint}}' }, [{ text: 'A{{cachePoint}}' }]],
+    ['a context variable of the same name wins', 'A{{cachePoint}}B', { cachePoint: 7 }, [{ text: 'A7B' }]],
+    ['a section on that variable still renders', 'A{{#cachePoint}}[{{x}}]{{/cachePoint}}B', { cachePoint: { x: 1 } }, [{ text: 'A[1]B' }]],
+    ['an inverted section still renders', 'A{{^cachePoint}}none{{/cachePoint}}', {}, [{ text: 'Anone' }]],
+  ])('%s', async (_name, template, context, expected) => {
+    expect(await svc.renderPromptSegments(template, context, cid)).toEqual(expected);
+  });
+});
+
 describe('TemplateService.render — helpers', () => {
   it('json helper stringifies compactly', async () => {
     expect(await svc.render('{{json obj}}', { obj: { a: 1, b: [2] } }, cid)).toBe('{"a":1,"b":[2]}');

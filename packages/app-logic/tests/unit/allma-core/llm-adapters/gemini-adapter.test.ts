@@ -71,6 +71,18 @@ describe('GeminiAdapter.generateContent', () => {
     });
   });
 
+  it('reports implicitly cached tokens and keeps the full prompt count as inputTokens', async () => {
+    generateContentMock.mockResolvedValue({
+      text: 'ok',
+      candidates: [{ finishReason: 'STOP' }],
+      usageMetadata: { promptTokenCount: 5000, candidatesTokenCount: 3, cachedContentTokenCount: 4096 },
+    });
+
+    const result = await adapter.generateContent(makeRequest());
+
+    expect(result.tokenUsage).toEqual({ inputTokens: 5000, outputTokens: 3, cachedInputTokens: 4096 });
+  });
+
   it('sends a single text part when no media is attached', async () => {
     generateContentMock.mockResolvedValue({
       text: 'ok',

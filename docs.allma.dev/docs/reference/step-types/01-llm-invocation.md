@@ -20,7 +20,7 @@ It also supports **multimodal (vision) input**: you can attach images and PDFs t
 | `llmProvider`               | `string`                           |   Yes    | The AI provider to use, such as `AWS_BEDROCK` or `GEMINI`. Supports **Handlebars templating** — see [Templated Model Selection](#templated-model-selection).                                          |
 | `modelId`                   | `string`                           |   Yes    | The specific model identifier from the chosen provider (e.g., `anthropic.claude-3-sonnet-20240229-v1:0` for Bedrock, or `gemini-1.5-pro-latest` for Gemini). Supports **Handlebars templating** — see [Templated Model Selection](#templated-model-selection). |
 | `fallbacks`                 | `{ llmProvider, modelId, inferenceParameters?, customConfig? }[]` |    No    | An ordered list of fallback models to try if the primary model fails. Each entry's `llmProvider` and `modelId` also support **Handlebars templating** — see [Templated Model Selection](#templated-model-selection). |
-| `promptTemplateId`          | `string`                           |   Yes    | The ID of a versioned, reusable Prompt Template to use for this invocation. The flow will automatically load the latest **published** version of this template.                                        |
+| `promptTemplateId`          | `string`                           |   Yes    | The ID of a versioned, reusable Prompt Template to use for this invocation. The flow will automatically load the latest **published** version of this template. Put `{{cachePoint}}` in the template to cache its stable part — see [Prompt Caching](#prompt-caching). |
 | `inferenceParameters`       | `object`                           |    No    | Controls the generation behavior of the LLM. Includes `temperature`, `maxOutputTokens`, `topP`, `topK`, and `seed`.                                                                                    |
 | `templateContextMappings`   | `object`                           |    No    | Builds dynamic variables for your prompt template by collecting and formatting data from the Flow Context. Each key becomes a variable name (e.g., `chat_history`) available in your prompt.            |
 | `mediaAttachments`          | `{ s3Pointer \| url \| base64, mimeType? }[]` |    No    | A **static** list of images/PDFs to send to vision-capable models. Each item has **exactly one** source — `s3Pointer` (`{ bucket, key }`), `url` (public http(s)), or `base64` (inline data) — plus an optional `mimeType`. See [Media Attachments](#media-attachments-vision). |
@@ -113,6 +113,51 @@ If `jsonOutputMode` is `true`, the output is the parsed JSON object from the mod
   "$.flow_variables.summary_text": "$.llm_response"
 }
 ```
+
+`tokenUsage` also has `cachedInputTokens` and `cacheWriteInputTokens` when the provider reports them. See [Prompt Caching](#prompt-caching).
+
+---
+
+### Prompt Caching \{#prompt-caching}
+
+Providers charge less for input tokens that they read from a cache. Put `{{cachePoint}}` in the prompt template at the end of the part that stays the same between calls:
+
+```handlebars
+You classify support tickets. Use these rules:
+{{rules}}
+{{cachePoint}}
+Ticket: {{ticket_text}}
+```
+
+The provider caches everything **before** the cache point, so put stable text first and changing data last. Tool declarations and media attachments come before the prompt text. If they change, the cache does not match. A cache point needs prompt text before it: to cache media, put some stable text before the cache point. A template without `{{cachePoint}}` sends the same request as before.
+
+| Provider and model | What `{{cachePoint}}` does | Minimum tokens before the cache point |
+| ------------------ | -------------------------- | ------------------------------------- |
+| `AWS_BEDROCK`, Claude 3.7 and later | Sends `cache_control` | 512 to 4,096, by model |
+| `AWS_BEDROCK`, Amazon Nova Micro, Lite, Pro and Nova 2 Lite | Sends `cachePoint` | About 1,000 (Nova caches 20,000 tokens at most) |
+| `AWS_BEDROCK`, all other models | Nothing. The model gets the full prompt without a marker. | — |
+| `GEMINI` | Nothing. Gemini 2.5 and later cache repeated prefixes automatically, so the stable-first order still helps. | 2,048 to 4,096, by model |
+
+See the [Amazon Bedrock prompt caching page](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html) for the current minimum of each model.
+
+- **Short prefixes are not cached.** The call still succeeds, and the cache counts are `0` or absent.
+- **Four cache points at most.** Later ones are ignored, and their text is still sent.
+- **The cache expires after about 5 minutes without use.** A write to the cache can cost more than normal input, so cache only prompts that repeat within that time.
+- **A template variable named `cachePoint` wins.** If the template context has this key, `{{cachePoint}}` prints its value and sets no cache point.
+- **`{{cachePoint}}` works only in the prompt template of this step.** In other templates it prints nothing.
+
+#### Token counts
+
+| Field | Meaning |
+| ----- | ------- |
+| `cachedInputTokens` | Input tokens read from the cache. |
+| `cacheWriteInputTokens` | Input tokens written to the cache. Gemini does not report this count. |
+
+:::warning `inputTokens` differs by provider
+On `AWS_BEDROCK`, `inputTokens` **excludes** cached tokens. The total input is `inputTokens + cachedInputTokens + cacheWriteInputTokens`. On `GEMINI`, `inputTokens` is the total and already **includes** `cachedInputTokens`.
+:::
+
+The execution log and the [step statistics](../admin-api/step-statistics-api.md) show the cache counts apart from the input and output tokens.
 
 ---
 

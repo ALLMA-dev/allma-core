@@ -161,6 +161,8 @@ class ExecutionLoggerClient {
                 durationMs: fullRecordData.durationMs,
                 ...(fullRecordData.inputTokens !== undefined && { inputTokens: fullRecordData.inputTokens }),
                 ...(fullRecordData.outputTokens !== undefined && { outputTokens: fullRecordData.outputTokens }),
+                ...(fullRecordData.cachedInputTokens !== undefined && { cachedInputTokens: fullRecordData.cachedInputTokens }),
+                ...(fullRecordData.cacheWriteInputTokens !== undefined && { cacheWriteInputTokens: fullRecordData.cacheWriteInputTokens }),
                 attemptNumber: fullRecordData.attemptNumber,
                 ...(fullRecordData.errorInfo && { 
                     errorInfoSummary: {
