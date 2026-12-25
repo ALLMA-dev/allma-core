@@ -242,6 +242,7 @@ allma-core/
 ### Key Configuration Notes
 - **Root `package.json`** declares `workspaces: ["packages/*", "examples/*"]` and exposes `build`, `dev`, `lint`, `test` scripts that fan out through Turbo. Examples are included as workspaces for local development only; they are not published. There is no root `cdk.json` or root `deploy` script because platform deployments are consumer-driven.
 - **Published packages** (`@allma/*`) set `main`, `types`, and `files` for npm distribution and build with `tsc`/`tsup`. Do not add product-specific dependencies to them.
+- **A `peerDependencies` entry also needs a `devDependencies` entry** with the same range, in the same package, unless the root declares it. Without it, the command that Dependabot runs, `npm install <dep> --workspace=<pkg>`, crashes (`reading 'spec'`, because `.npmrc` sets `legacy-peer-deps`), and Dependabot opens the group PR without that dependency. For a dependency that the root declares, Dependabot installs at the root, which works.
 - **`@allma/core-cdk`** is a construct library exporting `AllmaStack` for consumer applications to instantiate in their own CDK apps. Platform deployments are consumer-driven (e.g., from `examples/basic-deployment` or an external stack); `@allma/core-cdk` is not a standalone deployable app and has no `cdk.json`.
 - **`allma-app-logic`** is `private: true`, builds with `tsc`, and is tested with Vitest. Its code is bundled directly into CDK deployment assets rather than published.
 

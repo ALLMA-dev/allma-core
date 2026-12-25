@@ -55,7 +55,7 @@
     "js-tiktoken": "^1.0.21",
     "jsonpath-plus": "^10.3.0",
     "jsonrepair": "^3.13.1",
-    "langsmith": "^0.8.9",
+    "langsmith": "^0.16.2",
     "mock-aws-s3": "^4.0.2",
     "nock": "^14.0.11",
     "p-queue": "^6.6.2",
@@ -66,6 +66,7 @@
     "zod-to-json-schema": "^3.25.2"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1017.0",
     "aws-cdk": "^2.1152.0",
     "eslint": "^9.8.0",
     "ts-node": "^10.9.2",
