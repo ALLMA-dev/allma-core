@@ -1,5 +1,11 @@
 # @allma/core-sdk
 
+## 1.4.2
+
+### Patch Changes
+
+- 5e7414b: Update the AWS SDK and LangChain dependencies to their newest minor versions.
+
 ## 1.4.1
 
 ### Patch Changes
