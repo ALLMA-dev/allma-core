@@ -177,6 +177,10 @@ We welcome contributions of all kinds! Whether you're fixing a bug, improving do
 
 Please read our [**CONTRIBUTING.md**](CONTRIBUTING.md) guide to learn about our development process, how to propose bugfixes and improvements, and how to build and test your changes.
 
+## 👤 Author
+
+Allma is created and maintained by [Nick Kavunenko](https://kavunenko.com), an AI engineer who builds AI agents and automation on AWS.
+
 ## 📜 License
 
 Allma is licensed under the [Apache 2.0 License](https://github.com/ALLMA-dev/allma-core/blob/main/LICENSE).
