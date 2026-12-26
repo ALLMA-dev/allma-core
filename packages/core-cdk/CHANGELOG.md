@@ -1,5 +1,14 @@
 # @allma/core-cdk
 
+## 1.9.1
+
+### Patch Changes
+
+- 41e9c6f: Update the package author to Nick Kavunenko.
+- Updated dependencies [41e9c6f]
+  - @allma/core-types@2.3.1
+  - @allma/core-sdk@1.4.3
+
 ## 1.9.0
 
 ### Minor Changes

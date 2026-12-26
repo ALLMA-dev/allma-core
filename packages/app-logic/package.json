@@ -19,8 +19,8 @@
     "src/"
   ],
   "dependencies": {
-    "@allma/core-sdk": "^1.4.2",
-    "@allma/core-types": "^2.3.0",
+    "@allma/core-sdk": "^1.4.3",
+    "@allma/core-types": "^2.3.1",
     "@aws-sdk/client-bedrock-runtime": "^3.1197.0",
     "@aws-sdk/client-dynamodb": "^3.1197.0",
     "@aws-sdk/client-scheduler": "^3.1197.0",
