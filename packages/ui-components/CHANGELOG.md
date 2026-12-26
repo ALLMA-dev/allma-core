@@ -1,5 +1,11 @@
 # @allma/ui-components
 
+## 1.1.2
+
+### Patch Changes
+
+- 41e9c6f: Update the package author to Nick Kavunenko.
+
 ## 1.1.1
 
 ### Patch Changes

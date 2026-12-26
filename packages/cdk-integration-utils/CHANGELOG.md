@@ -1,5 +1,13 @@
 # @allma/cdk-integration-utils
 
+## 1.1.6
+
+### Patch Changes
+
+- 41e9c6f: Update the package author to Nick Kavunenko.
+- Updated dependencies [41e9c6f]
+  - @allma/core-types@2.3.1
+
 ## 1.1.5
 
 ### Patch Changes
