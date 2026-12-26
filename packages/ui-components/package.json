@@ -19,7 +19,7 @@
     "lint": "eslint ./src",
     "clean": "rm -rf dist"
   },
-  "author": "@webjema",
+  "author": "Nick Kavunenko (https://kavunenko.com)",
   "homepage": "https://docs.allma.dev",
   "repository": {
     "type": "git",
