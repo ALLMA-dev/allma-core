@@ -2,7 +2,7 @@
 
 First off, thank you for considering contributing to Allma! We're thrilled you're interested in helping us build a powerful, open-source AI orchestration platform. Your contributions are what make the open-source community such an amazing place.
 
-This document provides a high-level overview of the contribution process. For a more detailed, step-by-step tutorial, please see our full **[Contribution Guide on our documentation website](https://docs.allma.dev/community/contribution-guide)**.
+This document provides a high-level overview of the contribution process. For a more detailed, step-by-step tutorial, please see our full **[Contribution Guide on our documentation website](https://docs.allma.dev/docs/community/contribution-guide)**.
 
 ## Code of Conduct
 
@@ -21,6 +21,17 @@ Ready to write some code? You can get started by looking for issues tagged `good
 
 -   [**Good first issues**](https://github.com/ALLMA-dev/allma-core/labels/good%20first%20issue): Ideal for newcomers.
 -   [**Help wanted issues**](https://github.com/ALLMA-dev/allma-core/labels/help%20wanted): Well-defined tasks that are ready for implementation.
+
+### Build and Test Locally
+
+You need [Node.js](https://nodejs.org/) 24 or later. Run these commands from the repository root. Our CI runs the same steps for every pull request.
+
+```bash
+npm install
+npm run lint
+npm run build
+npm run test
+```
 
 ### The Pull Request Workflow
 
