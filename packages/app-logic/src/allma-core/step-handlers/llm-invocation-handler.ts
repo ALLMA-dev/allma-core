@@ -18,6 +18,7 @@ import {
   log_warn,
   offloadIfLarge,
   extractAndParseJson,
+  isObject,
 } from '@allma/core-sdk';
 import { getLlmAdapter } from '../llm-adapters/adapter-registry.js';
 import { TemplateService } from '../template-service.js';
@@ -28,6 +29,30 @@ import { renderNestedTemplates } from '../utils/template-renderer.js';
 import { isRetryableError, extractHttpStatusCode } from '../utils/error-classifier.js';
 
 const EXECUTION_TRACES_BUCKET_NAME = process.env[ENV_VAR_NAMES.ALLMA_EXECUTION_TRACES_BUCKET_NAME]!;
+
+// Only the platform creates these keys (offloadIfLarge). The engine reads any object that holds
+// one as an S3 pointer, so model-authored values must never carry them.
+const RESERVED_POINTER_KEYS = ['_s3_output_pointer', '_s3_context_pointer'];
+
+function stripReservedPointerKeys(value: unknown): { value: unknown; removed: boolean } {
+  if (Array.isArray(value)) {
+    const items = value.map(stripReservedPointerKeys);
+    return { value: items.map((i) => i.value), removed: items.some((i) => i.removed) };
+  }
+  if (!isObject(value)) return { value, removed: false };
+  let removed = false;
+  const clean: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (RESERVED_POINTER_KEYS.includes(key)) {
+      removed = true;
+      continue;
+    }
+    const stripped = stripReservedPointerKeys(child);
+    removed ||= stripped.removed;
+    clean[key] = stripped.value;
+  }
+  return { value: clean, removed };
+}
 
 // --- Global Model Health Tracking (Circuit Breaker) ---
 const EXCLUSION_THRESHOLD = 5;
@@ -454,6 +479,14 @@ export const handleLlmInvocation: StepHandler = async (
     }),
   };
 
+  const strippedAnswer = stripReservedPointerKeys(parsedOutput);
+  const strippedToolCalls = stripReservedPointerKeys(responseToReturn.toolCalls ?? []);
+  if (strippedAnswer.removed || strippedToolCalls.removed) {
+    log_warn(`LLM_INVOCATION step '${llmStepDef.name}' removed reserved S3 pointer keys from the model output.`, {}, correlationId);
+  }
+  parsedOutput = strippedAnswer.value;
+  const toolCalls = strippedToolCalls.value as typeof responseToReturn.toolCalls;
+
   let finalOutputData: Record<string, any>;
   if (Array.isArray(parsedOutput) || typeof parsedOutput !== 'object' || parsedOutput === null) {
     // Wrap arrays or primitives in an object so they aren't destroyed by spread operators
@@ -467,8 +500,8 @@ export const handleLlmInvocation: StepHandler = async (
     };
   }
 
-  if (responseToReturn.toolCalls && responseToReturn.toolCalls.length > 0) {
-    finalOutputData.tool_calls = responseToReturn.toolCalls;
+  if (toolCalls && toolCalls.length > 0) {
+    finalOutputData.tool_calls = toolCalls;
   }
 
   return {
@@ -482,7 +515,7 @@ export const handleLlmInvocation: StepHandler = async (
         templateContextMappingResult: finalTemplateContextForLog,
         _templateContextMappingEvents: templateMappingEvents,
         ...(responseToReturn.groundingMetadata && { groundingMetadata: responseToReturn.groundingMetadata }),
-        ...(responseToReturn.toolCalls && responseToReturn.toolCalls.length > 0 && { toolCalls: responseToReturn.toolCalls }),
+        ...(toolCalls && toolCalls.length > 0 && { toolCalls }),
       },
     },
   };
