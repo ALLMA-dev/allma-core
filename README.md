@@ -21,18 +21,11 @@
 
 **Allma is an open-source, 100% serverless orchestration engine for AI workflows that runs entirely in your own AWS account** — built on AWS Step Functions + Lambda, written in TypeScript. Build, version, and debug LLM-powered flows in a visual editor, with time-travel debugging and immutable versioning baked in. No servers to manage, and no third-party vendor ever in your data path.
 
-### See Allma in Action
+### Start Here
 
-<!-- TODO(demo): record a 30–60s screen capture (visual editor → flow executing → Time Machine debugger)
-     and drop it at assets/img/allma-demo.gif, then uncomment the block below.
-     Shot-by-shot script: .growth/demo-video-script.md
 <p align="center">
-  <img src="assets/img/allma-demo.gif" alt="Allma Platform Demo" width="800"/>
-</p>
--->
-<p align="center">
-  <a href="https://docs.allma.dev/getting-started/quick-start"><strong>▶ Watch the walkthrough</strong></a><br/>
-  <em>Visual editor · live execution monitoring · the "Time Machine" debugger.</em>
+  <a href="https://docs.allma.dev/docs/getting-started/quick-start"><strong>▶ Read the Quick Start Guide</strong></a><br/>
+  <em>Deploy the backend · open the Admin UI · create the first admin user.</em>
 </p>
 
 ## ✨ Why Allma? Key Features
@@ -69,17 +62,23 @@ running entirely in your own account.**
 <sub>Comparison reflects each project's default posture; Trigger.dev and Inngest both offer
 self-hosting, and competitor capabilities evolve — verify for your use case.</sub>
 
-## 🚀 Getting Started: Deploy in 5 Minutes
+## 🚀 Getting Started: Deploy to Your AWS Account
 
 Allma deployments are consumer-driven: `@allma/core-cdk` exports the `AllmaStack` construct, which consumer applications instantiate and deploy into their own AWS accounts. Deploy the core Allma backend using our `basic-deployment` consumer example.
 
-> **Just want to look first?** You don't need an AWS account to evaluate Allma. Watch the
-> [walkthrough](https://docs.allma.dev/getting-started/quick-start) and skim the
-> [Key Concepts](https://docs.allma.dev/getting-started/key-concepts/flows-and-steps) to see
-> how flows, steps, and the Time Machine debugger work before you deploy anything.
+> **Just want to look first?** You don't need an AWS account to evaluate Allma. Read the
+> [Quick Start](https://docs.allma.dev/docs/getting-started/quick-start) and skim the
+> [Key Concepts](https://docs.allma.dev/docs/getting-started/key-concepts/flows-and-steps) to see
+> how flows and steps work before you deploy anything.
 
-The deploy below needs an AWS account, an account ID + region, and a secret ARN for your
-AI provider key — budget ~15 minutes the first time.
+**Prerequisites**
+
+*   An **AWS account**, with its account ID and region.
+*   The [**AWS CLI**](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-configure.html), configured with credentials for this account.
+*   [**Node.js**](https://nodejs.org/) 24 or later, and **Git**.
+*   A secret in **AWS Secrets Manager** with your AI provider key. You need its ARN.
+
+Budget ~15 minutes the first time.
 
 **1. Clone the Repository**
 ```bash
@@ -99,7 +98,19 @@ cd examples/basic-deployment
 ```
 Open `config/allma.config.ts` and update the `awsAccountId`, `awsRegion`, and `aiApiKeySecretArn` with your own values.
 
-**4. Deploy the Platform**
+**4. Build the Packages**
+Go back to the repository root and build all Allma packages. The deployment needs the build output.
+```bash
+cd ../..
+npm run build
+```
+
+**5. Deploy the Platform**
+Return to the example project. If you use the AWS CDK in this account and region for the first time, bootstrap it once:
+```bash
+cd examples/basic-deployment
+npx cdk bootstrap
+```
 This command deploys the entire Allma backend stack to your AWS account from the consumer app.
 ```bash
 npm run deploy
@@ -107,7 +118,10 @@ npm run deploy
 
 After a successful deployment, the CDK output will provide the URL for your Admin API endpoint.
 
-For detailed instructions, including how to deploy the Admin UI and documentation site, please see the full [**Quick Start Guide**](https://docs.allma.dev/getting-started/quick-start).
+**6. Create the First Admin User**
+The example project also deploys the Admin UI (see `adminShell` in `bin/basic-allma-app.ts`). To log in, you need a user in Amazon Cognito with admin rights. Follow [Setting Up the First Administrator](https://docs.allma.dev/docs/getting-started/quick-start#setting-up-the-first-administrator).
+
+For detailed instructions, including a custom domain for the Admin UI, please see the full [**Quick Start Guide**](https://docs.allma.dev/docs/getting-started/quick-start).
 
 ## Core Concepts
 
@@ -154,7 +168,7 @@ graph TD
     LambdaCompute -- Offloads Payloads --> S3Bucket
     SFN -- Publishes on Completion --> SNSTopic
 ```
-*For a detailed breakdown, see the [Architecture Design Document](docs.allma.dev/docs/community/architecture-deep-dive).*
+*For a detailed breakdown, see the [Architecture Design Document](https://docs.allma.dev/docs/community/architecture-deep-dive).*
 
 ## 💬 Community & Support
 

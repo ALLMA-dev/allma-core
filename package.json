@@ -20,7 +20,7 @@
   },
   "keywords": [],
   "author": "@webjema",
-  "license": "ISC",
+  "license": "Apache-2.0",
   "workspaces": [
     "packages/*",
     "examples/*"
