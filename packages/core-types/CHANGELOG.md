@@ -1,5 +1,11 @@
 # @allma/core-types
 
+## 2.3.1
+
+### Patch Changes
+
+- 41e9c6f: Update the package author to Nick Kavunenko.
+
 ## 2.3.0
 
 ### Minor Changes

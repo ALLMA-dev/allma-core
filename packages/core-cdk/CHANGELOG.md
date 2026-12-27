@@ -1,5 +1,15 @@
 # @allma/core-cdk
 
+## 1.9.1
+
+### Patch Changes
+
+- d53ea8b: Remove the reserved S3 pointer keys from the model output of `LLM_INVOCATION` steps.
+- 41e9c6f: Update the package author to Nick Kavunenko.
+- Updated dependencies [41e9c6f]
+  - @allma/core-types@2.3.1
+  - @allma/core-sdk@1.4.3
+
 ## 1.9.0
 
 ### Minor Changes

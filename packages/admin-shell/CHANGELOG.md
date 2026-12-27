@@ -1,5 +1,13 @@
 # @allma/admin-shell
 
+## 13.1.1
+
+### Patch Changes
+
+- 41e9c6f: Update the package author to Nick Kavunenko.
+- Updated dependencies [41e9c6f]
+  - @allma/ui-components@1.1.2
+
 ## 13.1.0
 
 ### Minor Changes
