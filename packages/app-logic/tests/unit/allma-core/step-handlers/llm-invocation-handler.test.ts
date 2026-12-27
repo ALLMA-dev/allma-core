@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
 import {
   LLMProviderType,
   StepType,
@@ -19,7 +20,11 @@ vi.mock('../../../../src/allma-core/config-loader.js');
 import { handleLlmInvocation } from '../../../../src/allma-core/step-handlers/llm-invocation-handler.js';
 import * as adapterRegistry from '../../../../src/allma-core/llm-adapters/adapter-registry.js';
 import * as configLoader from '../../../../src/allma-core/config-loader.js';
+import { processStepOutput } from '../../../../src/allma-core/data-mapper.js';
 import { makeRuntimeState } from '../../_helpers/fixtures.js';
+import { mockClient } from '../../_helpers/aws-mock.js';
+
+const s3Mock = mockClient(S3Client);
 
 const mockedGetLlmAdapter = vi.mocked(adapterRegistry.getLlmAdapter);
 const mockedLoadPromptTemplate = vi.mocked(configLoader.loadPromptTemplate);
@@ -103,6 +108,33 @@ describe('handleLlmInvocation', () => {
     expect(result.outputData!._meta).toMatchObject({
       llmPrompt: 'Hello, world! The secret code is alpha.',
       llmRawResponse: 'This is a simple text response.',
+    });
+  });
+
+  describe('reserved S3 pointer keys in model output', () => {
+    const ptr = { bucket: 'victim', key: 'secret.json' };
+    const rows: Array<[string, Record<string, unknown> | unknown[], Record<string, unknown>, Record<string, unknown>?]> = [
+      ['only key', { _s3_output_pointer: ptr }, {}],
+      ['top level next to others', { a: 1, _s3_context_pointer: ptr }, { a: 1 }],
+      ['nested in an object', { a: { b: 2, _s3_output_pointer: ptr } }, { a: { b: 2 } }],
+      ['inside an array answer', [{ x: 1, _s3_output_pointer: ptr }], { llm_response: [{ x: 1 }] }],
+      ['in tool call args', { a: 1 }, { a: 1, tool_calls: [{ name: 't', args: { q: 1 } }] }, { name: 't', args: { q: 1, _s3_output_pointer: ptr } }],
+    ];
+
+    it.each(rows)('removes the keys: %s', async (_name, answer, expected, toolCall) => {
+      s3Mock.reset();
+      stubAdapter({ responseText: JSON.stringify(answer), ...(toolCall && { toolCalls: [toolCall as never] }) });
+
+      const { _meta, ...output } = (await handleLlmInvocation(
+        makeLlmStepDef({ customConfig: { jsonOutputMode: true } } as Partial<StepDefinition>),
+        {},
+        makeRuntimeState()
+      )).outputData!;
+
+      expect(output).toEqual(expected);
+      expect(JSON.stringify(_meta.toolCalls ?? [])).not.toContain('_s3_');
+      await processStepOutput({ '$.out': '$.a', '$.all': '$' }, output, {});
+      expect(s3Mock.commandCalls(GetObjectCommand)).toHaveLength(0);
     });
   });
 

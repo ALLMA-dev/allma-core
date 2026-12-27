@@ -105,6 +105,8 @@ If `jsonOutputMode` is `true`, the output is the parsed JSON object from the mod
 }
 ```
 
+The step removes `_s3_output_pointer` and `_s3_context_pointer` from the model answer and from tool-call arguments, at any depth. Only the platform creates these pointers.
+
 **Output Mapping Example:**
 
 ```json
