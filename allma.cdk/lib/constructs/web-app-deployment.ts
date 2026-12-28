@@ -81,6 +81,22 @@ export class WebAppDeployment extends Construct {
     const originAccessIdentity = new cloudfront.OriginAccessIdentity(this, `${props.deploymentId}OAI`);
     assetsBucket.grantRead(originAccessIdentity);
 
+    // The docs are static pages: S3 has "docs/x/index.html", but visitors ask for "/docs/x".
+    const pagePathFunction = new cloudfront.Function(this, `${props.deploymentId}PagePathFunction`, {
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      code: cloudfront.FunctionCode.fromInline(`
+function handler(event) {
+  var request = event.request;
+  var lastPart = request.uri.split('/').pop();
+  if (lastPart === '') {
+    request.uri += 'index.html';
+  } else if (!lastPart.includes('.')) {
+    request.uri += '/index.html';
+  }
+  return request;
+}`),
+    });
+
     // 3. Create the CloudFront distribution
     let distributionProps: cloudfront.DistributionProps = {
       defaultRootObject: 'index.html',
@@ -89,17 +105,21 @@ export class WebAppDeployment extends Construct {
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
         compress: true,
+        functionAssociations: [{
+          eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+          function: pagePathFunction,
+        }],
       },
       errorResponses: [
         {
           httpStatus: 403,
-          responseHttpStatus: 200,
-          responsePagePath: '/index.html',
+          responseHttpStatus: 404,
+          responsePagePath: '/404.html',
         },
         {
           httpStatus: 404,
-          responseHttpStatus: 200,
-          responsePagePath: '/index.html',
+          responseHttpStatus: 404,
+          responsePagePath: '/404.html',
         },
       ],
     };
