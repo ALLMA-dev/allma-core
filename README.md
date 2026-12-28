@@ -8,7 +8,7 @@
 <h3 align="center">Build, execute, and manage complex, AI-powered workflows on a 100% serverless AWS stack.</h3>
 
 <p align="center">
-  <a href="https://github.com/ALLMA-dev/allma-core/stargazers"><img src="https://img.shields.io/github/stars/ALLMA-dev/allma-core?style=social" alt="GitHub Stars"></a>
+  <a href="https://github.com/ALLMA-dev/allma-core"><img src="https://img.shields.io/github/stars/ALLMA-dev/allma-core?style=social" alt="GitHub Stars"></a>
   <a href="https://www.npmjs.com/package/@allma/core-cdk"><img src="https://img.shields.io/npm/v/@allma/core-cdk?style=flat-square&label=%40allma%2Fcore-cdk" alt="npm version"></a>
   <a href="https://docs.allma.dev"><img src="https://img.shields.io/badge/docs-stable-blue.svg?style=flat-square" alt="Documentation"></a>
   <img src="https://img.shields.io/badge/deploys%20to-AWS-FF9900?style=flat-square&logo=amazonaws&logoColor=white" alt="Deploys to AWS">
