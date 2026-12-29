@@ -1,7 +1,7 @@
 import type { FlowAuthoringFormat, FlowDefinition, TransitionLimitOutcome } from '@allma/core-types';
 import { StepType } from '@allma/core-types';
 import { TYPED_STEP_FACTORIES, MODULE_WRAPPERS, MODULE_ESCAPE_HATCHES } from './factories.js';
-import { MODULE_STEP_TYPE } from './registry.js';
+import { MODULE_STEP_TYPE, LEAF_SCHEMA_BY_STEP_TYPE } from './registry.js';
 
 /**
  * `allma-flows eject` — JSON → TS codegen (RFC §6). Turns a deployed/committed
@@ -108,6 +108,18 @@ function factoryNameFor(stepType: StepType, moduleIdentifier: string | undefined
   return factory.name;
 }
 
+/** Throws on a non-instance key the chosen factory cannot take, so eject never drops a field. */
+function assertExpressible(id: string, step: Record<string, unknown>, isModule: boolean): void {
+  const allowed: ReadonlySet<string> = isModule
+    ? new Set(['moduleIdentifier', 'customConfig'])
+    : new Set(Object.keys(LEAF_SCHEMA_BY_STEP_TYPE[step.stepType as StepType]?.shape ?? {}));
+  for (const k of Object.keys(step)) {
+    if (!INSTANCE_FIELDS.has(k) && !allowed.has(k)) {
+      throw new Error(`Cannot eject step '${id}': field '${k}' cannot be expressed by the builder.`);
+    }
+  }
+}
+
 /** Builds the structured {@link BuilderSpec} from a flow definition. */
 export function flowToBuilderSpec(flow: EjectableFlow): BuilderSpec {
   const factories = new Set<string>();
@@ -118,6 +130,7 @@ export function flowToBuilderSpec(flow: EjectableFlow): BuilderSpec {
     const moduleIdentifier = step.moduleIdentifier as string | undefined;
     const isModule = MODULE_STEP_TYPES.has(stepType);
     const factory = factoryNameFor(stepType, moduleIdentifier);
+    assertExpressible(id, step, isModule);
     factories.add(factory);
 
     const usesWrapper =
@@ -136,7 +149,7 @@ export function flowToBuilderSpec(flow: EjectableFlow): BuilderSpec {
       // Typed-payload step: every non-instance field is the leaf config.
       const config: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(step)) {
-        if (!INSTANCE_FIELDS.has(k) && k !== 'moduleIdentifier' && k !== 'customConfig') config[k] = v;
+        if (!INSTANCE_FIELDS.has(k)) config[k] = v;
       }
       argSource = Object.keys(config).length > 0 ? literal(config) : '';
     }
