@@ -10,6 +10,7 @@ import {
   s3DataSave,
   llmInvocation,
   customLambdaInvoke,
+  startFlowExecution,
   dataTransform,
   ejectFlow,
   flowToBuilderSpec,
@@ -34,7 +35,7 @@ function buildSampleFlow(): FlowBuilder {
       .displayName('1. Load')
       .outputs({ '$.steps_output.doc_text': '$.body' }),
 
-    summarize: llmInvocation({ llmProvider: 'AWS_BEDROCK', modelId: 'anthropic.claude-3-sonnet' })
+    summarize: llmInvocation({ llmProvider: 'AWS_BEDROCK', modelId: 'anthropic.claude-3-sonnet', customConfig: { jsonOutputMode: true } })
       .displayName('2. Summarize')
       .inputs({ 'prompt.document': '$.steps_output.doc_text' }),
 
@@ -43,7 +44,16 @@ function buildSampleFlow(): FlowBuilder {
 
     store: s3DataSave({ destinationS3UriTemplate: 's3://{{flow_variables.outputBucket}}/out.json' }),
 
-    handleError: customLambdaInvoke({ lambdaFunctionArnTemplate: 'arn:aws:lambda:us-east-1:1:function:on-failure' }),
+    handleError: customLambdaInvoke({
+      lambdaFunctionArnTemplate: 'arn:aws:lambda:us-east-1:1:function:on-failure',
+      customConfig: { hydrateInputFromS3: true },
+    }),
+
+    spawn: startFlowExecution({
+      moduleIdentifier: 'system/start-flow-execution',
+      flowDefinitionId: 'child-flow',
+      customConfig: { sync: true },
+    }),
   });
 
   s.load.next(s.summarize).onError({ fallback: s.handleError, continueOnFailure: true });
@@ -89,6 +99,17 @@ describe('ejectFlow', () => {
     expect(byId.store).toBe('s3DataSave');
     expect(byId.reshape).toBe('dataTransform'); // consumer module -> generic escape hatch
     expect(byId.summarize).toBe('llmInvocation'); // typed-payload factory
+  });
+
+  it.each([
+    ['a typed step', 'summarize', 'bogusField'],
+    ['a module step', 'reshape', 'bogusField'],
+    ['a visual-editor colour', 'summarize', 'fill'],
+    ['an output validator', 'reshape', 'outputValidation'],
+  ])('throws naming the step and field for %s with an inexpressible key', (_label, stepId, key) => {
+    const flow = buildSampleFlow().toExport().flows![0];
+    (flow.steps as Record<string, Record<string, unknown>>)[stepId][key] = 'x';
+    expect(() => ejectFlow(flow)).toThrow(new RegExp(`'${stepId}'.*'${key}'`));
   });
 
   it('defaults the import specifier to the published package name', () => {
