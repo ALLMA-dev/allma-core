@@ -49,7 +49,7 @@ import { normalizeRefs, type PromptRef, type FlowRef, type McpConnectionRef } fr
  * `stepType` discriminant (the factory supplies that). Derived **per leaf
  * schema**, never across the union — the key TS7056-avoidance rule (RFC §9).
  */
-type LeafConfig<S extends z.ZodTypeAny> = Omit<z.input<S>, 'stepType' | 'moduleIdentifier'>;
+type LeafConfig<S extends z.ZodTypeAny> = Omit<z.input<S>, 'stepType'>;
 
 const typedStep = (stepType: StepType, config: Record<string, unknown>): StepDraft =>
   new Step(stepType, { ...config });
