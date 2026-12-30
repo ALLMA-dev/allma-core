@@ -28,6 +28,52 @@ afterEach(() => {
 });
 
 describe('FlowCanvas', () => {
+  it('creates one transition for each handle drop and none for a pane drop', async () => {
+    const at = (x: number) => ({ position: { x, y: 0 } }) as Partial<StepInstance>;
+    const flow = makeFlow({
+      a: makeStep('a', at(0)),
+      b: makeStep('b', at(400)),
+      c: makeStep('c', at(800)),
+      d: makeStep('d', at(1200)),
+    });
+    const { nodes, edges } = flowDefinitionToElements(flow as never);
+    useFlowEditorStore.getState().setFlow(flow, nodes, edges);
+    const noop = () => undefined;
+    const { container } = renderWithProviders(
+      <ReactFlowProvider>
+        <FlowCanvas onNodeClick={noop} onEdgeClick={noop} onPaneClick={noop} onNodeDoubleClick={noop} onDropOnCanvas={noop} />
+      </ReactFlowProvider>,
+    );
+
+    await waitFor(() => {
+      const found = container.querySelector('.react-flow__node[data-id="a"] .react-flow__handle.source');
+      expect(found).not.toBeNull();
+    });
+    const dragTo = (sourceNodeId: string, target: Element) => {
+      fireEvent.mouseEnter(container.querySelector(`.react-flow__node[data-id="${sourceNodeId}"]`)!);
+      const sourceHandle = container.querySelector(`.react-flow__node[data-id="${sourceNodeId}"] .react-flow__handle.source`)!;
+      Object.assign(document, { elementFromPoint: () => target, elementsFromPoint: () => [target] });
+      act(() => { fireEvent.mouseDown(sourceHandle, { button: 0, clientX: 1, clientY: 1 }); });
+      act(() => { fireEvent.mouseMove(document, { clientX: 100, clientY: 10 }); });
+      act(() => { fireEvent.mouseUp(target, { clientX: 100, clientY: 10 }); });
+    };
+
+    dragTo('a', container.querySelector('.react-flow__node[data-id="b"] .react-flow__handle.target')!);
+    let step = useFlowEditorStore.getState().flowDefinition!.steps.a;
+    expect(step.defaultNextStepInstanceId).toBe('b');
+    expect(step.transitions ?? []).toHaveLength(0);
+
+    dragTo('d', container.querySelector('.react-flow__node[data-id="c"] .react-flow__handle.target')!);
+    step = useFlowEditorStore.getState().flowDefinition!.steps.d;
+    expect(step.defaultNextStepInstanceId).toBe('c');
+    expect(step.transitions ?? []).toHaveLength(0);
+
+    dragTo('a', container.querySelector('.react-flow__pane')!);
+    step = useFlowEditorStore.getState().flowDefinition!.steps.d;
+    expect(step.defaultNextStepInstanceId).toBe('c');
+    expect(step.transitions ?? []).toHaveLength(0);
+  });
+
   it('moves a limit exit when its edge is dragged, and adds no transition', async () => {
     const at = (x: number) => ({ position: { x, y: 0 } }) as Partial<StepInstance>;
     const flow = makeFlow({

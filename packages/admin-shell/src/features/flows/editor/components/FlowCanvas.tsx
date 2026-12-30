@@ -126,15 +126,18 @@ export function FlowCanvas({ onNodeClick, onEdgeClick, onPaneClick, onNodeDouble
   const onConnectStart = useCallback((_: React.MouseEvent | React.TouchEvent, params: OnConnectStartParams) => {
     connectionStartParams.current = params;
   }, []);
+
+  const handleConnect = useCallback((connection: Connection) => {
+    connectionStartParams.current = null;
+    onConnect(connection);
+  }, [onConnect]);
   
   const onConnectEnd = useCallback((event: MouseEvent | TouchEvent) => {
+    const startParams = connectionStartParams.current;
+    connectionStartParams.current = null;
     // React Flow also reports the drag of an existing edge here; onEdgeUpdate handles that.
     if (isEdgeUpdate.current) return;
-    const startParams = connectionStartParams.current;
     if (!startParams || !startParams.nodeId) return;
-    
-    // Reset for next connection attempt
-    connectionStartParams.current = null;
     
     // Check if the connection ended on a handle (ReactFlow handles this via onConnect)
     const targetIsPane = (event.target as HTMLElement).classList.contains('react-flow__pane');
@@ -167,7 +170,7 @@ export function FlowCanvas({ onNodeClick, onEdgeClick, onPaneClick, onNodeDouble
         const smartConnection = calculateSmartEdgeConnection(sourceNode, targetNode, usedSourceHandles, usedTargetHandles);
 
         if (smartConnection) {
-          onConnect({
+          handleConnect({
             source: sourceNodeId,
             target: targetNodeId,
             sourceHandle: smartConnection.sourceHandleId,
@@ -176,7 +179,7 @@ export function FlowCanvas({ onNodeClick, onEdgeClick, onPaneClick, onNodeDouble
         }
       }
     }
-  }, [reactFlowInstance, onConnect]);
+  }, [reactFlowInstance, handleConnect]);
 
   const handleNodeContextMenu = useCallback((event: React.MouseEvent, node: Node) => {
     event.preventDefault();
@@ -201,7 +204,7 @@ export function FlowCanvas({ onNodeClick, onEdgeClick, onPaneClick, onNodeDouble
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
+        onConnect={handleConnect}
         onConnectStart={onConnectStart}
         onConnectEnd={onConnectEnd}
         onEdgeUpdate={onEdgeUpdate}
