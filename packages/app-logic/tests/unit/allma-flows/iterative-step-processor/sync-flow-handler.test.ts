@@ -75,6 +75,24 @@ describe('handleSyncFlowStart', () => {
 
     expect((output.syncFlowExecutionInput as Record<string, unknown>).tag).toBe('lit-9');
   });
+
+  it('does not start a sub-flow when a nested literal payload read fails', async () => {
+    s3Mock.on(GetObjectCommand).rejects(new Error('AccessDenied'));
+    const step = makeStepInstance({
+      stepInstanceId: 'sync_step',
+      stepType: StepType.START_FLOW_EXECUTION,
+      flowDefinitionId: 'sub-flow',
+      literals: { nested: { tag: '$.payload.tag' } },
+    } as Partial<StepInstance>);
+    const runtimeState = makeRuntimeState({
+      currentContextData: { payload: { _s3_output_pointer: { bucket: 'b', key: 'existing.json' } } },
+    });
+
+    await expect(handleSyncFlowStart(step, runtimeState, 'parent-exec')).rejects.toMatchObject({
+      name: 'TransientStepError',
+      message: expect.stringContaining('AccessDenied'),
+    });
+  });
 });
 
 describe('handleSyncFlowResult', () => {

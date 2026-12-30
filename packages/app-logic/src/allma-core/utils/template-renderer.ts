@@ -2,6 +2,7 @@ import { log_error, log_warn, isObject, type S3HydrationCache } from '@allma/cor
 import { JSONPath } from 'jsonpath-plus';
 import { TemplateService } from '../template-service.js';
 import { getSmartValueByJsonPath } from '../data-mapper.js';
+import { RetryableStepError, TransientStepError } from '@allma/core-types';
 
 /**
  * A centralized, robust, and recursive utility to render template strings within a given object.
@@ -64,6 +65,7 @@ async function renderValue(value: any, contextData: Record<string, any>, correla
             return resolved;
 
         } catch (e) {
+            if (e instanceof TransientStepError || e instanceof RetryableStepError) throw e;
             // It looked like a JSONPath but failed to parse or resolve. This is an ambiguous case.
             // We'll log a warning and return the string as-is, assuming it was meant to be a literal.
             log_warn(`'${processedValue}' looks like a JSONPath but failed to resolve. Treating as literal.`, { originalValue: value, error: (e as Error).message }, correlationId);

@@ -35,7 +35,7 @@ Provide the parameters through `customConfig`, `literals` or `inputMappings`. Va
 
 The step also fails when both `item` and `items` are present, when neither is, or when an entry of `items` does not resolve.
 
-Supply a path for `item` through `inputMappings`. There, a path that does not resolve counts as absent, so the step fails. In `customConfig`, a path that causes an error, such as `$.replies[$.current]` with `$.current` not set, stays as text, and the module appends that text.
+Supply a path for `item` through `inputMappings`. There, a path that does not resolve counts as absent, so the step fails. In `customConfig`, an ambiguous non-S3 path error, such as `$.replies[$.current]` with `$.current` not set, stays as text, and the module appends that text. A failed read of an S3 payload referenced by a path propagates as a transient error; it is never treated as literal text.
 
 The flow builder validates `customConfig` at build time. With `listAppend(...)`, put `item` or `items` in `customConfig`, or the build fails.
 

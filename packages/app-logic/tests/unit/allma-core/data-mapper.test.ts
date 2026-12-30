@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
-import { MappingEventType, MappingEventStatus } from '@allma/core-types';
+import { MappingEventType, MappingEventStatus, RetryableStepError, TransientStepError } from '@allma/core-types';
 import {
   setByDotNotation,
   getSmartValueByJsonPath,
@@ -123,6 +123,25 @@ describe('getSmartValueByJsonPath — dynamic path segments', () => {
 });
 
 describe('getSmartValueByJsonPath — S3 pointer hydration', () => {
+  it.each([
+    ['root', '$.name', pointer()],
+    ['intermediate', '$.wrapped.name', { wrapped: pointer() }],
+    ['final', '$.wrapped', { wrapped: pointer() }],
+  ])('classifies a failed %s payload read as transient', async (_label, path, data) => {
+    s3Mock.on(GetObjectCommand).rejects(new Error('AccessDenied'));
+    await expect(getSmartValueByJsonPath(path, data, true)).rejects.toMatchObject({
+      name: 'TransientStepError',
+      message: expect.stringContaining('AccessDenied'),
+    });
+  });
+
+  it('preserves failed reads from complex suffix and dynamic segment resolution', async () => {
+    s3Mock.on(GetObjectCommand).rejects(new Error('NoSuchKey'));
+    await expect(getSmartValueByJsonPath("$.map['foo=bar']", { map: { 'foo=bar': pointer() } }, true))
+      .rejects.toBeInstanceOf(TransientStepError);
+    await expect(getSmartValueByJsonPath('$.items[$.index]', { index: pointer(), items: ['a'] }, true)).rejects.toBeInstanceOf(TransientStepError);
+  });
+
   it('hydrates a pointer at the root when shouldHydrate is true', async () => {
     s3Json({ name: 'hydrated' });
     const { value, events } = await getSmartValueByJsonPath('$.name', pointer(), true);
@@ -155,6 +174,13 @@ describe('getSmartValueByJsonPath — S3 pointer hydration', () => {
 });
 
 describe('prepareStepInput', () => {
+  it('records source and target diagnostics then throws a retryable error without returning partial input', async () => {
+    s3Mock.on(GetObjectCommand).rejects(new Error('AccessDenied'));
+    const operation = prepareStepInput({ first: '$.ok', target: '$.payload.value' }, { ok: true, payload: pointer() }, true, 'corr-1');
+    await expect(operation).rejects.toBeInstanceOf(RetryableStepError);
+    await expect(operation).rejects.toThrow("Input mapping '$.payload.value' to 'target'");
+  });
+
   it('maps multiple source paths into a prepared input object', async () => {
     const context = { a: { b: 'x' }, n: 7 };
     const { preparedInput, events } = await prepareStepInput(
