@@ -36,6 +36,7 @@ To create a flow that accepts a JSON payload like `{"articleText": "..."}` and p
 
 1.  From the step library on the left, drag an **LLM Invocation** step onto the canvas.
 2.  Connect the "Start" step to your new LLM step by dragging from the output handle of "Start" to the input handle of the LLM step.
+    Each handle or node-body drop creates a single transition; dropping on the canvas background cancels the connection.
 3.  Select the LLM step to open its configuration panel.
 
 #### Configure the LLM Invocation:
