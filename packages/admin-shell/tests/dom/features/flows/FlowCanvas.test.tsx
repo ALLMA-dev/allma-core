@@ -1,12 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, waitFor } from '@testing-library/react';
-import { ReactFlowProvider } from 'reactflow';
+import { ReactFlowProvider, useStoreApi } from 'reactflow';
 import type { StepInstance } from '@allma/core-types';
 import useFlowEditorStore from '../../../../src/features/flows/editor/hooks/useFlowEditorStore.js';
 import { flowDefinitionToElements } from '../../../../src/features/flows/editor/flow-utils.js';
 import { FlowCanvas } from '../../../../src/features/flows/editor/components/FlowCanvas.js';
 import { makeFlow, makeStep } from '../../../_helpers/fixtures/flow-editor.js';
 import { renderWithProviders } from '../../../_helpers/render.js';
+
+let flowStore: ReturnType<typeof useStoreApi> | null = null;
+function CaptureFlowStore() {
+  flowStore = useStoreApi();
+  return null;
+}
 
 // React Flow draws an edge only when its nodes have a size, and jsdom has no layout.
 beforeEach(() => {
@@ -28,7 +34,68 @@ afterEach(() => {
 });
 
 describe('FlowCanvas', () => {
+  it('creates one transition for handle and node-body drops, and none for a pane drop', async () => {
+    flowStore = null;
+    const at = (x: number) => ({ position: { x, y: 0 } }) as Partial<StepInstance>;
+    const flow = makeFlow({
+      a: makeStep('a', at(0)),
+      b: makeStep('b', at(400)),
+      c: makeStep('c', at(800)),
+      d: makeStep('d', at(1200)),
+      e: makeStep('e', at(1600)),
+      f: makeStep('f', at(2000)),
+    });
+    const { nodes, edges } = flowDefinitionToElements(flow as never);
+    useFlowEditorStore.getState().setFlow(flow, nodes, edges);
+    const noop = () => undefined;
+    const { container } = renderWithProviders(
+      <ReactFlowProvider>
+        <CaptureFlowStore />
+        <FlowCanvas onNodeClick={noop} onEdgeClick={noop} onPaneClick={noop} onNodeDoubleClick={noop} onDropOnCanvas={noop} />
+      </ReactFlowProvider>,
+    );
+
+    await waitFor(() => {
+      const found = container.querySelector('.react-flow__node[data-id="a"] .react-flow__handle.source');
+      expect(found).not.toBeNull();
+    });
+    const dragTo = (sourceNodeId: string, target: Element) => {
+      fireEvent.mouseEnter(container.querySelector(`.react-flow__node[data-id="${sourceNodeId}"]`)!);
+      const sourceHandle = container.querySelector(`.react-flow__node[data-id="${sourceNodeId}"] .react-flow__handle.source.connectable`)!;
+      Object.assign(document, { elementFromPoint: () => target, elementsFromPoint: () => [target] });
+      act(() => { fireEvent.mouseDown(sourceHandle, { button: 0, clientX: 1, clientY: 1 }); });
+      act(() => { fireEvent.mouseMove(document, { clientX: 100, clientY: 10 }); });
+      act(() => { fireEvent.mouseUp(target, { clientX: 100, clientY: 10 }); });
+    };
+
+    dragTo('a', container.querySelector('.react-flow__node[data-id="b"] .react-flow__handle.target')!);
+    let step = useFlowEditorStore.getState().flowDefinition!.steps.a;
+    expect(step.defaultNextStepInstanceId).toBe('b');
+    expect(step.transitions ?? []).toHaveLength(0);
+
+    dragTo('d', container.querySelector('.react-flow__node[data-id="c"] .react-flow__handle.target')!);
+    step = useFlowEditorStore.getState().flowDefinition!.steps.d;
+    expect(step.defaultNextStepInstanceId).toBe('c');
+    expect(step.transitions ?? []).toHaveLength(0);
+
+    const body = container.querySelector('.react-flow__node[data-id="f"]')!;
+    const bodyStart = flowStore!.getState().onConnectStart!;
+    const bodyEnd = flowStore!.getState().onConnectEnd!;
+    bodyStart(new MouseEvent('mousedown'), { nodeId: 'e', handleId: 'bottom-center', handleType: 'source' });
+    const bodyEvent = new MouseEvent('mouseup');
+    Object.defineProperty(bodyEvent, 'target', { value: body });
+    act(() => bodyEnd(bodyEvent));
+    step = useFlowEditorStore.getState().flowDefinition!.steps.e;
+    expect(step.defaultNextStepInstanceId).toBe('f');
+    expect(step.transitions ?? []).toHaveLength(0);
+
+    dragTo('a', container.querySelector('.react-flow__pane')!);
+    expect(useFlowEditorStore.getState().flowDefinition!.steps.e.defaultNextStepInstanceId).toBe('f');
+    expect(useFlowEditorStore.getState().flowDefinition!.steps.a.transitions ?? []).toHaveLength(0);
+  });
+
   it('moves a limit exit when its edge is dragged, and adds no transition', async () => {
+    flowStore = null;
     const at = (x: number) => ({ position: { x, y: 0 } }) as Partial<StepInstance>;
     const flow = makeFlow({
       a: makeStep('a', {
@@ -44,6 +111,7 @@ describe('FlowCanvas', () => {
     const noop = () => undefined;
     const { container } = renderWithProviders(
       <ReactFlowProvider>
+        <CaptureFlowStore />
         <FlowCanvas onNodeClick={noop} onEdgeClick={noop} onPaneClick={noop} onNodeDoubleClick={noop} onDropOnCanvas={noop} />
       </ReactFlowProvider>,
     );
