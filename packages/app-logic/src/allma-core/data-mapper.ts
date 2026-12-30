@@ -6,8 +6,19 @@ import {
   MappingEvent,
   MappingEventType,
   MappingEventStatus,
+  TransientStepError,
+  RetryableStepError,
 } from '@allma/core-types';
 import { log_debug, log_warn, log_info, log_error, resolveS3Pointer, deepMerge, isObject } from '@allma/core-sdk';
+
+async function resolveMapperS3Pointer(s3Pointer: Parameters<typeof resolveS3Pointer>[0], correlationId?: string): Promise<any> {
+  try {
+    return await resolveS3Pointer(s3Pointer, correlationId);
+  } catch (error) {
+    const cause = error instanceof Error ? error : new Error(String(error));
+    throw new TransientStepError(`Failed to read S3 payload ${s3Pointer.bucket}/${s3Pointer.key}: ${cause.message}`, { s3Pointer }, cause);
+  }
+}
 
 /**
  * Sets a value on a nested object using a dot-notation or bracket-notation path.
@@ -95,6 +106,7 @@ async function resolveDynamicJsonPathString(
 
       replacements.push({ find: fullMatch, replace: replacementSegment });
     } catch (e: any) {
+      if (e instanceof TransientStepError) throw e;
       log_error(`Failed to resolve inner dynamic JSONPath '${innerPath}'`, { originalPath: path, error: e.message }, correlationId);
       throw new Error(`Resolution of dynamic path segment failed: ${e.message}`);
     }
@@ -143,7 +155,7 @@ async function traverseSimplePath(
       log_debug(`Root context is an S3 pointer wrapper. Resolving before traversal.`, {}, correlationId);
       const s3Pointer = currentContext._s3_output_pointer;
       
-      const resolvedData = await resolveS3Pointer(s3Pointer, correlationId);
+      const resolvedData = await resolveMapperS3Pointer(s3Pointer, correlationId);
       
       const { _s3_output_pointer, ...otherKeys } = currentContext;
       if (Object.keys(otherKeys).length > 0) {
@@ -187,7 +199,7 @@ async function traverseSimplePath(
       log_debug(`Encountered S3 pointer at path segment '${String(segment)}'. Resolving...`, { path: traversedPath }, correlationId);
       const s3Pointer = currentContext._s3_output_pointer;
 
-      const resolvedData = await resolveS3Pointer(s3Pointer, correlationId);
+      const resolvedData = await resolveMapperS3Pointer(s3Pointer, correlationId);
       
       // Preserve other keys using deep merge to avoid shallow destruction of sibling keys
       const { _s3_output_pointer, ...otherKeys } = currentContext;
@@ -286,7 +298,7 @@ export async function getSmartValueByJsonPath(
       if (isS3OutputPointerWrapper(finalResults) && shouldHydrate) {
         log_debug(`Result of complex suffix is an S3 pointer. Resolving...`, { suffixPath }, correlationId);
         const s3Pointer = finalResults._s3_output_pointer;
-        finalResults = await resolveS3Pointer(s3Pointer, correlationId);
+        finalResults = await resolveMapperS3Pointer(s3Pointer, correlationId);
         events.push({
           type: MappingEventType.S3_POINTER_RESOLVE,
           timestamp: new Date().toISOString(),
@@ -298,6 +310,7 @@ export async function getSmartValueByJsonPath(
 
       return { value: finalResults, events };
     } catch (e: any) {
+      if (e instanceof TransientStepError) throw e;
       log_warn(`Evaluation of complex suffix '${suffix}' failed on resolved base data.`, { path: resolvedPath, suffix, error: e.message }, correlationId);
       return { value: undefined, events };
     }
@@ -491,6 +504,7 @@ export async function prepareStepInput(
       }
       events.push(event);
     } catch (e: any) {
+      if (e instanceof RetryableStepError) throw e;
       const event: MappingEvent = {
         type: MappingEventType.INPUT_MAPPING,
         timestamp: new Date().toISOString(),
@@ -499,7 +513,10 @@ export async function prepareStepInput(
         details: { sourceJsonPath, targetKey, error: e.message },
       };
       events.push(event);
-      log_warn(event.message, { error: e.message }, correlationId);
+      log_warn(event.message, { sourceJsonPath, targetKey, error: e.message }, correlationId);
+      if (e instanceof TransientStepError) {
+        throw new RetryableStepError(`Input mapping '${sourceJsonPath}' to '${targetKey}' could not read its S3 payload: ${e.message}`);
+      }
     }
   }
   log_debug(

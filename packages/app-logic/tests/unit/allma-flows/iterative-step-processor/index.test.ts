@@ -1,4 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { mockClient, resetAwsClientMocks } from '../../_helpers/aws-mock.js';
 import {
   StepType,
   SfnActionType,
@@ -34,9 +36,13 @@ const { loadFlowDefinition } = await import('../../../../src/allma-core/config-l
 const { getStepHandler } = await import(
   '../../../../src/allma-core/step-handlers/handler-registry.js'
 );
+const { handleDataTransformation } = await import(
+  '../../../../src/allma-core/step-handlers/data-transformation-handler.js'
+);
 
 const mockedLoad = vi.mocked(loadFlowDefinition);
 const mockedGetStepHandler = vi.mocked(getStepHandler);
+const s3Mock = mockClient(S3Client);
 
 const CTX = { functionName: undefined } as never;
 const NOOP = (() => undefined) as never;
@@ -65,10 +71,99 @@ const baseInput = (flow: FlowDefinition, currentStepInstanceId: string, contextD
 beforeEach(() => {
   mockedLoad.mockReset();
   mockedGetStepHandler.mockReset();
+  resetAwsClientMocks(s3Mock);
   useHandlers();
 });
 
 describe('iterativeStepProcessor handler (orchestration loop)', () => {
+  it('does not execute or map a step when input payload reading fails', async () => {
+    const flow = makeFlowDefinition({
+      id: 'failed-input-read',
+      steps: {
+        step: makeStepInstance({
+          stepInstanceId: 'step',
+          stepType: StepType.NO_OP,
+          inputMappings: { value: '$.payload.value' },
+          outputMappings: { '$.payload.value': '$.value' },
+        }),
+      },
+    });
+    mockedLoad.mockResolvedValue(flow);
+    const stepHandler = vi.fn(async () => ({ outputData: { value: 'replacement' } }));
+    useHandlers({ [StepType.NO_OP]: stepHandler });
+    s3Mock.on(GetObjectCommand).rejects(new Error('AccessDenied'));
+
+    await expect(invoke(baseInput(flow, 'step', {
+      payload: { _s3_output_pointer: { bucket: 'b', key: 'existing.json' } },
+    }))).rejects.toMatchObject({ name: 'RetryableStepError' });
+    expect(stepHandler).not.toHaveBeenCalled();
+  });
+
+  it('does not execute a standard literal step when its payload read fails', async () => {
+    const flow = makeFlowDefinition({
+      id: 'failed-literal-read',
+      steps: {
+        step: makeStepInstance({
+          stepInstanceId: 'step',
+          stepType: StepType.NO_OP,
+          literals: { value: '$.payload.value' },
+          outputMappings: { '$.steps_output.step': '$.' },
+        }),
+      },
+    });
+    mockedLoad.mockResolvedValue(flow);
+    const stepHandler = vi.fn(async () => ({ outputData: { value: 'replacement' } }));
+    useHandlers({ [StepType.NO_OP]: stepHandler });
+    s3Mock.on(GetObjectCommand).rejects(new Error('AccessDenied'));
+
+    await invoke(baseInput(flow, 'step', {
+      payload: { _s3_output_pointer: { bucket: 'b', key: 'existing.json' } },
+    }));
+    expect(stepHandler).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch a data transformation with an unreadable customConfig value', async () => {
+    s3Mock.on(GetObjectCommand).rejects(new Error('AccessDenied'));
+    const step = makeStepInstance({
+      stepInstanceId: 'step',
+      stepType: StepType.DATA_TRANSFORMATION,
+      moduleIdentifier: SystemModuleIdentifiers.COMPOSE_OBJECT_FROM_INPUT,
+      customConfig: { value: '$.payload.value' },
+    });
+    const runtimeState = makeRuntimeState({
+      currentContextData: { payload: { _s3_output_pointer: { bucket: 'b', key: 'existing.json' } } },
+    });
+
+    await expect(handleDataTransformation(step as never, {}, runtimeState)).rejects.toMatchObject({
+      name: 'TransientStepError',
+      message: expect.stringContaining('AccessDenied'),
+    });
+  });
+
+  it('does not promote a failed transition read to a whole-task retry after the handler ran', async () => {
+    const flow = makeFlowDefinition({
+      id: 'failed-transition-read',
+      steps: {
+        step: makeStepInstance({
+          stepInstanceId: 'step',
+          stepType: StepType.NO_OP,
+          transitions: [{ condition: '$.payload.value > 0', nextStepInstanceId: 'next' }],
+          outputMappings: { '$.steps_output.step': '$.' },
+        }),
+        next: makeStepInstance({ stepInstanceId: 'next', stepType: StepType.END_FLOW }),
+      },
+    });
+    mockedLoad.mockResolvedValue(flow);
+    const stepHandler = vi.fn(async () => ({ outputData: { completed: true } }));
+    useHandlers({ [StepType.NO_OP]: stepHandler });
+    s3Mock.on(GetObjectCommand).rejects(new Error('AccessDenied'));
+
+    await expect(invoke(baseInput(flow, 'step', {
+      payload: { _s3_output_pointer: { bucket: 'b', key: 'existing.json' } },
+    }))).resolves.toMatchObject({ runtimeState: { status: 'FAILED' } });
+    expect(stepHandler).toHaveBeenCalledTimes(1);
+  });
+
   it('runs a linear flow step-by-step to COMPLETED', async () => {
     const flow = makeFlowDefinition({
       id: 'linear',
