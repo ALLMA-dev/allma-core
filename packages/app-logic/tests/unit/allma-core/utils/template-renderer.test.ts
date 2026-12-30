@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { renderNestedTemplates } from '../../../../src/allma-core/utils/template-renderer.js';
+import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { mockClient, resetAwsClientMocks } from '../../_helpers/aws-mock.js';
+import { beforeEach, afterEach } from 'vitest';
+
+const s3Mock = mockClient(S3Client);
+beforeEach(() => resetAwsClientMocks(s3Mock));
+afterEach(() => resetAwsClientMocks(s3Mock));
 
 /**
  * Unit tests for the recursive template renderer, which runs a Handlebars pass then a
@@ -15,6 +22,12 @@ const ctx = {
 };
 
 describe('renderNestedTemplates', () => {
+  it('propagates unreadable complex pointers through nested rendering', async () => {
+    s3Mock.on(GetObjectCommand).rejects(new Error('AccessDenied'));
+    await expect(renderNestedTemplates({ literal: { values: ['$.payloads[*]'] } }, { payloads: { _s3_output_pointer: { bucket: 'b', key: 'k' } } }))
+      .rejects.toMatchObject({ name: 'TransientStepError', message: expect.stringContaining('AccessDenied') });
+  });
+
   it('returns undefined for undefined input', async () => {
     expect(await renderNestedTemplates(undefined, ctx)).toBeUndefined();
   });
