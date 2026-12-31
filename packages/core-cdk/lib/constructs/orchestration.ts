@@ -256,14 +256,16 @@ export class AllmaOrchestration extends Construct {
     });
 
     // Immunity to size limits: DistributedMap outputs natively to S3 JSON array.
+    // CDK reads resultWriterV2 when the useDistributedMapResultWriterV2 feature flag is on and resultWriter
+    // otherwise, and renders no writer at all if the one it reads is unset. Without a writer the map returns
+    // its results inline, which the aggregator cannot fetch from S3.
+    const inlineResultWriterProps = { bucket: props.executionTracesBucket, prefix: 'map_results_inline' };
     const parallelMapState = new sfn.DistributedMap(this, 'ExecuteBranchesInParallel', {
         itemsPath: sfn.JsonPath.stringAt('$.branchesToExecute'),
         maxConcurrencyPath: sfn.JsonPath.stringAt('$.mapContext.aggregationConfig.maxConcurrency'),
         resultPath: '$.mapResultsDetails',
-        resultWriter: new sfn.ResultWriter({
-            bucket: props.executionTracesBucket,
-            prefix: 'map_results_inline',
-        }),
+        resultWriter: new sfn.ResultWriter(inlineResultWriterProps),
+        resultWriterV2: new sfn.ResultWriterV2(inlineResultWriterProps),
         itemSelector: {
             'mapContext.$': '$.mapContext',
             'branchItem.$': '$$.Map.Item.Value',
@@ -273,16 +275,15 @@ export class AllmaOrchestration extends Construct {
 
     const s3MapProcessorChain = this.createBranchProcessorChain('S3Map', selfRefStateMachine, sfnTaskServiceErrorRetryPolicy);
 
+    const manifestResultWriterProps = { bucket: props.executionTracesBucket, prefix: 'map_results_manifest' };
     const parallelMapStateFromS3 = new sfn.DistributedMap(this, 'ExecuteBranchesFromS3', {
         resultPath: '$.mapResultsDetails',
         itemReader: new sfn.S3JsonItemReader({
             bucket: props.executionTracesBucket,
             key: sfn.JsonPath.stringAt('$.s3ItemReader.key'),
         }),
-        resultWriter: new sfn.ResultWriter({
-            bucket: props.executionTracesBucket,
-            prefix: 'map_results_manifest',
-        }),
+        resultWriter: new sfn.ResultWriter(manifestResultWriterProps),
+        resultWriterV2: new sfn.ResultWriterV2(manifestResultWriterProps),
         maxConcurrencyPath: sfn.JsonPath.stringAt('$.s3ItemReader.aggregationConfig.maxConcurrency'),
         itemSelector: {
             'mapContext': {

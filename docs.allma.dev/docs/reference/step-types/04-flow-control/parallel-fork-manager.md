@@ -42,6 +42,10 @@ Use `strategy: "NONE"` when branches are **side-effecting** (they write to a sto
 - With `failOnBranchError: true`, a failed branch still fails the step (and its `onError.fallbackStepInstanceId` applies) — this is determined from each branch's small status only, so nothing is hydrated.
 - With `failOnBranchError: false`, it is pure fire-and-forget: branch results are never fetched and branch failures are ignored.
 
+##### Missing branch results fail the step
+
+Aggregation reads branch results from the Distributed Map's S3 result manifest, from an inline array of branch results, or from `branchOutputs`, in that order. A fork that ran no branches still produces `{ "aggregatedData": [] }`. If none of these sources is present, or `mapResultsDetails` is not recognized (for example a descriptor without `MapRunArn`, `ResultWriterDetails.Bucket` or `ResultWriterDetails.Key`), the step fails with a `PermanentStepError` that names `mapResultsDetails`. It does not return an empty `aggregatedData`, so a broken fan-out can be told apart from an empty one. The exception is `NONE` with `failOnBranchError: false`, which reads no results and never fails for this reason.
+
 ---
 
 ### Input & Output
