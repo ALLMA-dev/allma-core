@@ -147,7 +147,9 @@ npx ... allma-flows.js check "flows/**/*.ts" "config/**/*.ts" --out config/flows
 Commit the generated JSON. In CI, run `check` so the byte-stable artifact makes
 the PR diff meaningful and any drift between `.ts` and `.json` fails the build. The
 existing CDK config-importer picks up the JSON unchanged — deploy stays a pure
-"ship these files" step.
+"ship these files" step. A flow you delete from the bundle is unpublished (never
+deleted) on the next CDK deploy; see
+[Removing a Flow from the Bundle](../getting-started/key-concepts/versioning-publishing.md#removing-a-flow-from-the-bundle-cdk-deploy-only).
 
 To promote **without** a CDK redeploy, use `deploy`, which merges the built
 artifacts and `POST`s them to the admin import API (a bearer token from
@@ -161,6 +163,8 @@ ALLMA_ADMIN_TOKEN=… npx ... allma-flows.js deploy "config/flows/*.json" \
 `deploy` honors the importer's version-slot contract: a brand-new flow id is
 created; for an existing flow id, an existing version slot is overwritten and a
 new version number is created (and published if `isPublished` is true).
+Only the CDK deploy removes flows: `deploy` and `POST /v1/allma/import` never
+unpublish a flow that is missing from the files they send.
 See the [Versioning & Publishing](../getting-started/key-concepts/versioning-publishing.md)
 concept and the [Flow Builder Reference](../reference/flow-builder-reference.md)
 for the exact rules.

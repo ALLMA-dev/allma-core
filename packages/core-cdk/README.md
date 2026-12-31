@@ -142,6 +142,20 @@ This Lambda uses the exact same validation logic (Zod schemas) as the Allma Admi
 
 If any validation error occurs, the import will fail, which in turn **causes the entire `cdk deploy` operation to fail**. This provides immediate feedback directly in your terminal, preventing broken configurations from being deployed.
 
+### Removing a Flow from the Config
+
+When you delete a flow from `initialAllmaConfigPath`, the next `cdk deploy` **unpublishes** it. The flow, its versions and their history are never deleted, and putting the flow back publishes it again.
+
+- Every flow the import writes is stamped with the id of the config importer resource (`<stack name>/<construct id>`) as `configBundleId`. Only flows stamped with this bundle's id are unpublished, and a flow in the bundle is re-stamped on every import.
+- Flows created in the Admin Panel and flows owned by another bundle stay published.
+- A published flow with no owner marker stays published, and its id is named in one warning in the importer's CloudWatch log.
+- Nothing is unpublished when the bundle has no flows or the import reports any error. If unpublishing a flow fails, the import fails and the deploy rolls back.
+- The first deploy after upgrading only stamps the flows in the bundle and unpublishes nothing, because earlier imports left no marker.
+- A flow that someone unlocked for visual editing but that is still owned by this bundle is unpublished when the bundle drops it. An admin can publish it again.
+- Only the CDK deploy prunes. `allma-flows deploy` and `POST /v1/allma/import` never do.
+
+See [Versioning & Publishing](https://docs.allma.dev/docs/getting-started/key-concepts/versioning-publishing) for the full rules.
+
 ## Managing Concurrency and Scaling
 
 AWS Lambda has a default, account-wide concurrency limit (often 1,000) that is shared by all Lambda functions in a region. For production workloads, it's critical to manage concurrency to ensure your Allma platform has a dedicated processing capacity and to prevent throttling.

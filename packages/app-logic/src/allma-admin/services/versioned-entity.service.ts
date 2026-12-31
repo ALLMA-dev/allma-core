@@ -58,6 +58,18 @@ export class VersionedEntityManager<TMaster extends MasterItem, TVersion extends
         return createdAt && !isNaN(new Date(createdAt).getTime()) ? createdAt : now;
     }
 
+    /** A Query/Scan returns at most 1 MB per call, and a filter is applied after that cut, so every caller must page. */
+    private async readAllPages(buildCommand: (exclusiveStartKey?: Record<string, any>) => QueryCommand | ScanCommand): Promise<Record<string, any>[]> {
+        const items: Record<string, any>[] = [];
+        let lastEvaluatedKey: Record<string, any> | undefined;
+        do {
+            const { Items, LastEvaluatedKey } = await ddbDocClient.send(buildCommand(lastEvaluatedKey) as QueryCommand);
+            items.push(...(Items ?? []));
+            lastEvaluatedKey = LastEvaluatedKey;
+        } while (lastEvaluatedKey);
+        return items;
+    }
+
     async listMasters(filters?: { tag?: string; searchText?: string }): Promise<TMaster[]> {
         if (filters?.searchText) {
             // Use Scan when searching by text because 'name' can be a key attribute on the GSI
@@ -77,14 +89,14 @@ export class VersionedEntityManager<TMaster extends MasterItem, TVersion extends
             expressionAttributeNames['#nm'] = 'name';
             expressionAttributeValues[':searchText'] = filters.searchText;
 
-            const { Items } = await ddbDocClient.send(new ScanCommand({
+            return await this.readAllPages((ExclusiveStartKey) => new ScanCommand({
                 TableName: CONFIG_TABLE_NAME,
                 IndexName: 'GSI_ListItems_v2',
                 FilterExpression: filterExpressions.join(' AND '),
                 ExpressionAttributeNames: expressionAttributeNames,
                 ExpressionAttributeValues: expressionAttributeValues,
-            }));
-            return (Items || []) as TMaster[];
+                ExclusiveStartKey,
+            })) as TMaster[];
         } else {
             // Use Query for better performance when not searching by text
             const filterExpressions: string[] = ['SK = :skMetadata'];
@@ -98,48 +110,40 @@ export class VersionedEntityManager<TMaster extends MasterItem, TVersion extends
                 expressionAttributeValues[':tag'] = filters.tag;
             }
 
-            const { Items } = await ddbDocClient.send(new QueryCommand({
+            return await this.readAllPages((ExclusiveStartKey) => new QueryCommand({
                 TableName: CONFIG_TABLE_NAME,
                 IndexName: 'GSI_ListItems_v2',
                 KeyConditionExpression: 'itemType = :itemType',
                 FilterExpression: filterExpressions.join(' AND '),
                 ExpressionAttributeValues: expressionAttributeValues,
-            }));
-            return (Items || []) as TMaster[];
+                ExclusiveStartKey,
+            })) as TMaster[];
         }
     }
 
     async getAllTags(): Promise<string[]> {
+        const items = await this.readAllPages((ExclusiveStartKey) => new QueryCommand({
+            TableName: CONFIG_TABLE_NAME,
+            IndexName: 'GSI_ListItems_v2',
+            KeyConditionExpression: 'itemType = :itemType',
+            FilterExpression: 'SK = :skMetadata',
+            ExpressionAttributeValues: {
+                ':itemType': this.config.itemType,
+                ':skMetadata': 'METADATA',
+            },
+            ProjectionExpression: 'tags',
+            ExclusiveStartKey,
+        }));
+
         const tagSet = new Set<string>();
-        let lastEvaluatedKey: Record<string, any> | undefined;
-
-        do {
-            const { Items, LastEvaluatedKey } = await ddbDocClient.send(new QueryCommand({
-                TableName: CONFIG_TABLE_NAME,
-                IndexName: 'GSI_ListItems_v2',
-                KeyConditionExpression: 'itemType = :itemType',
-                FilterExpression: 'SK = :skMetadata',
-                ExpressionAttributeValues: {
-                    ':itemType': this.config.itemType,
-                    ':skMetadata': 'METADATA',
-                },
-                ProjectionExpression: 'tags',
-                ExclusiveStartKey: lastEvaluatedKey,
-            }));
-
-            if (Items) {
-                for (const item of Items) {
-                    if (Array.isArray(item.tags)) {
-                        item.tags.forEach(tag => tagSet.add(tag));
-                    }
-                }
+        for (const item of items) {
+            if (Array.isArray(item.tags)) {
+                item.tags.forEach((tag: string) => tagSet.add(tag));
             }
-            lastEvaluatedKey = LastEvaluatedKey;
-        } while (lastEvaluatedKey);
-
+        }
         return Array.from(tagSet).sort();
     }
-    
+
     async getMaster(id: string): Promise<TMaster | null> {
         const { metadataKey } = this.getKeys(id);
         const { Item } = await ddbDocClient.send(new GetCommand({ TableName: CONFIG_TABLE_NAME, Key: metadataKey }));

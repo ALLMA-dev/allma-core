@@ -113,6 +113,8 @@ export const ImportApiResponseSchema = z.object({
     type: z.enum(['flow', 'step', 'prompt', 'mcpConnection', 'agent']), 
     message: z.string(),
   })),
+  /** Ids of flows unpublished because their bundle no longer contains them. */
+  unpublishedFlowIds: z.array(z.string()).optional(),
 });
 
 // Export corresponding TypeScript types (those that don't cause issues can still use z.infer)

@@ -95,7 +95,7 @@ function isObject(item: any): item is Record<string, any> {
 
 export async function handler(event: CloudFormationEvent): Promise<void> {
   const { RequestType, ResourceProperties } = event;
-  const { S3Bucket, S3Key, DeploymentParameters } = ResourceProperties;
+  const { S3Bucket, S3Key, DeploymentParameters, BundleId } = ResourceProperties;
 
   try {
     if (RequestType === 'Delete') {
@@ -183,7 +183,11 @@ export async function handler(event: CloudFormationEvent): Promise<void> {
       };
 
       const importer = new AllmaImporterService();
-      const result = await importer.import(finalConfig, { overwrite: true });
+      const result = await importer.import(finalConfig, {
+        overwrite: true,
+        // An old template without BundleId (e.g. on rollback) must neither stamp nor prune.
+        configBundleId: typeof BundleId === 'string' && BundleId.length > 0 ? BundleId : undefined,
+      });
 
       log_info('Import summary', { result });
 

@@ -40,6 +40,8 @@ export const FlowMetadataStorageItemSchema = z.object({
   flowVariables: z.record(z.any()).optional().default({}),
   latestVersion: z.number().int().positive(),
   publishedVersion: z.number().int().positive().optional(),
+  /** Id of the config bundle (CDK config import) that last imported this flow. Absent for flows made elsewhere. */
+  configBundleId: z.string().optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
