@@ -218,7 +218,8 @@ so CI can ship a flow/prompt/step/MCP change without a CDK redeploy. It uses the
 same importer as `cdk deploy`, so the same **version-slot contract** applies: a
 brand-new flow id is created; for an existing flow id, an existing version slot
 is overwritten and a new version number is created, and published when
-`isPublished` is true. `deploy` surfaces the importer's per-item errors rather
+`isPublished` is true. Unlike `cdk deploy`, it never unpublishes a flow that is
+missing from the files. `deploy` surfaces the importer's per-item errors rather
 than masking them. `--publish` then publishes each imported flow version.
 The network/auth lives behind a thin adapter, so `planDeploy`/`executeDeploy` are
 pure and unit-tested with a stubbed adapter.

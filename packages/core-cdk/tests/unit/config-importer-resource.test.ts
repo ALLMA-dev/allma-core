@@ -72,6 +72,8 @@ describe('createConfigImporterResource', () => {
     const b = synth(lambda.Code.fromAsset(codeA), config2).properties;
     expect(b.ImporterCodeKey).toBe(a.ImporterCodeKey);
     expect(b.S3Key).not.toBe(a.S3Key);
+    expect(b.BundleId).toBe(a.BundleId);
+    expect(a.BundleId).toBe('TestStack/AllmaConfigImporterResource');
   });
 
   it('keeps identical properties when neither code nor config changes', () => {

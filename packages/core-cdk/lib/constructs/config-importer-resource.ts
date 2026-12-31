@@ -26,6 +26,8 @@ export function createConfigImporterResource(
       // CloudFormation sends an Update only on a property change, so the code key makes a new importer re-run the import.
       ImporterCodeKey: importerCodeKey,
       DeploymentParameters: deploymentParameters,
+      // Stays the same when the config changes (unlike S3Key), so the importer can tell which flows this bundle owns.
+      BundleId: `${cdk.Stack.of(scope).stackName}/${id}`,
     },
   });
 }
