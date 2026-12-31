@@ -47,16 +47,17 @@ const zipOf = (files: Record<string, unknown>) => {
   return zip.toBuffer();
 };
 
-const event = (key: string, RequestType: CloudFormationEvent['RequestType']) =>
-  ({ RequestType, ResourceProperties: { S3Bucket: 'assets', S3Key: key } }) as unknown as CloudFormationEvent;
+const BUNDLE_ID = 'stack/Importer';
+const event = (key: string, RequestType: CloudFormationEvent['RequestType'], BundleId?: string) =>
+  ({ RequestType, ResourceProperties: { S3Bucket: 'assets', S3Key: key, BundleId } }) as unknown as CloudFormationEvent;
 
 const keys: string[] = [];
-const run = async (files: Record<string, unknown>, requestType: CloudFormationEvent['RequestType'] = 'Create') => {
+const run = async (files: Record<string, unknown>, requestType: CloudFormationEvent['RequestType'] = 'Create', bundleId?: string) => {
   const key = `config-importer-${keys.length}-${process.pid}.zip`;
   keys.push(key);
   const body = zipOf(files);
   s3Mock.on(GetObjectCommand).callsFake(() => ({ Body: Readable.from(body) }));
-  await handler(event(key, requestType));
+  await handler(event(key, requestType, bundleId));
 };
 
 let importSpy: ReturnType<typeof vi.spyOn>;
@@ -108,6 +109,27 @@ describe('config-importer handler — import errors', () => {
       Error: expect.stringContaining('[flow:flow-1] boom'),
     });
     expect(sendCloudFormationResponse).not.toHaveBeenCalledWith(expect.anything(), 'SUCCESS', expect.anything());
+  });
+});
+
+describe('config-importer handler — bundle ownership', () => {
+  it.each(['Create', 'Update'] as const)('passes ResourceProperties.BundleId to the import on %s', async (requestType) => {
+    await run({ 'configs/flows.json': flowsFile }, requestType, BUNDLE_ID);
+
+    expect(importSpy).toHaveBeenCalledWith(expect.anything(), { overwrite: true, configBundleId: BUNDLE_ID });
+  });
+
+  it.each([undefined, ''])('passes no bundle id when BundleId is %j, so nothing is stamped or pruned', async (bundleId) => {
+    await run({ 'configs/flows.json': flowsFile }, 'Update', bundleId);
+
+    expect(importSpy).toHaveBeenCalledWith(expect.anything(), { overwrite: true, configBundleId: undefined });
+  });
+
+  it('replies SUCCESS to a Delete without importing or unpublishing anything', async () => {
+    await run({ 'configs/flows.json': flowsFile }, 'Delete', BUNDLE_ID);
+
+    expect(importSpy).not.toHaveBeenCalled();
+    expect(sendCloudFormationResponse).toHaveBeenCalledWith(expect.anything(), 'SUCCESS');
   });
 });
 

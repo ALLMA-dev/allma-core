@@ -4,7 +4,7 @@ import { StepDefinitionService } from '../allma-admin/services/step-definition.s
 import { PromptTemplateService } from '../allma-admin/services/prompt-template.service.js';
 import { McpConnectionService } from '../allma-admin/services/mcp-connection.service.js';
 import { AgentService } from '../allma-admin/services/agent.service.js';
-import { validateAllmaConfig, ValidationResult, log_warn } from '@allma/core-sdk';
+import { validateAllmaConfig, ValidationResult, log_warn, log_info } from '@allma/core-sdk';
 
 export class AllmaImporterService {
   /**
@@ -20,7 +20,7 @@ export class AllmaImporterService {
 
   public async import(
     data: AllmaExportFormat,
-    options: { overwrite: boolean }
+    options: { overwrite: boolean; configBundleId?: string }
   ): Promise<ImportApiResponse> {
     const result: ImportApiResponse = {
       created: { flows: 0, steps: 0, prompts: 0, mcpConnections: 0, agents: 0 },
@@ -130,6 +130,7 @@ export class AllmaImporterService {
                     description,
                     tags,
                     ...(parsedFlow.flowVariables && { flowVariables: parsedFlow.flowVariables }),
+                    configBundleId: options.configBundleId,
                 });
 
                 const existingVersion = await FlowDefinitionService.getVersion(parsedFlow.id, parsedFlow.version);
@@ -149,6 +150,9 @@ export class AllmaImporterService {
             } else {
               // The create service also handles hydration and validation.
               await FlowDefinitionService.createFlowFromImport(parsedFlow);
+              if (options.configBundleId) {
+                await FlowDefinitionService.updateMaster(parsedFlow.id, { configBundleId: options.configBundleId });
+              }
               result.created.flows++;
             }
           } catch (error: any) {
@@ -217,6 +221,49 @@ export class AllmaImporterService {
         }
     }
 
+    // Runs last and only on a clean, non-empty import: a failed or empty bundle must never take flows down.
+    if (options.configBundleId && result.errors.length === 0 && data.flows?.length) {
+      await this.unpublishRemovedFlows(options.configBundleId, new Set(data.flows.map((f) => f.id)), result);
+    }
+
     return result;
+  }
+
+  /**
+   * Unpublishes (never deletes) published flows that this bundle imported earlier and no longer contains.
+   * Flows with no readable owner marker stay published and are logged; flows owned by another bundle are left alone.
+   * The GSI used by listMasters does not project `configBundleId`, so the marker is read from the master item.
+   */
+  private async unpublishRemovedFlows(configBundleId: string, bundleFlowIds: Set<string>, result: ImportApiResponse): Promise<void> {
+    const unpublishedFlowIds: string[] = [];
+    const unknownOwnerFlowIds: string[] = [];
+
+    const listed = await FlowDefinitionService.listMasters();
+    for (const { id, publishedVersion } of listed) {
+      if (!publishedVersion || bundleFlowIds.has(id)) continue;
+      try {
+        const master = await FlowDefinitionService.getMaster(id);
+        const owner = master?.configBundleId;
+        if (typeof owner !== 'string' || owner.length === 0) {
+          unknownOwnerFlowIds.push(id);
+        } else if (owner === configBundleId && master?.publishedVersion) {
+          await FlowDefinitionService.unpublishVersion(id, master.publishedVersion);
+          unpublishedFlowIds.push(id);
+        }
+      } catch (error: any) {
+        result.errors.push({ id, type: 'flow', message: error.message || 'An unknown error occurred while unpublishing a flow removed from the bundle' });
+      }
+    }
+
+    if (unknownOwnerFlowIds.length > 0) {
+      log_warn(
+        'Config import left published flows that are not in the bundle: their owner is unknown (no bundle marker), so they were not unpublished.',
+        { configBundleId, flowIds: unknownOwnerFlowIds },
+      );
+    }
+    if (unpublishedFlowIds.length > 0) {
+      log_info('Config import unpublished flows removed from the bundle.', { configBundleId, flowIds: unpublishedFlowIds });
+      result.unpublishedFlowIds = unpublishedFlowIds;
+    }
   }
 }
