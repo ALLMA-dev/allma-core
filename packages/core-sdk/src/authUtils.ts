@@ -129,6 +129,19 @@ export function getAuthContext(
 }
 
 /**
+ * Request fields that are safe to log on failure. The event itself carries bearer tokens,
+ * cookies, body and raw claims, so only this fixed allowlist may reach the logs.
+ */
+function safeRequestDiagnostics(event: APIGatewayProxyEventV2WithJWTAuthorizer) {
+    const sub = event?.requestContext?.authorizer?.jwt?.claims?.sub;
+    return {
+        ...(typeof sub === 'string' && sub !== '' && { userId: sub }),
+        route: event?.routeKey ?? event?.rawPath,
+        method: event?.requestContext?.http?.method,
+    };
+}
+
+/**
  * Higher-order function to wrap Lambda handlers with authentication and authorization.
  * This middleware enforces membership in a specified Cognito group and provides an
  * AuthContext for granular permission checks within the handler.
@@ -169,8 +182,11 @@ export function withAdminAuth(
             return await handler(event, authContext);
 
         } catch (error: any) {
-            log_error(`Authorization error in Lambda middleware: ${error.message}`, { errorName: error.name, stack: error.stack }, correlationId);
-            log_error(`Authorization error | event is : ${JSON.stringify(event)}`, {}, correlationId);
+            log_error(
+                `Authorization error in Lambda middleware: ${error?.message}`,
+                { ...safeRequestDiagnostics(event), reason: error?.message, errorName: error?.name, stack: error?.stack },
+                correlationId
+            );
 
             if (error.message === 'Unauthorized') {
                 return createApiGatewayResponse(
