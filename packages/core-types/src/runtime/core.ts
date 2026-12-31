@@ -118,13 +118,17 @@ export const ProcessorInputSchema = z.object({
   asyncTaskFailure: z.object({ Error: z.string().optional(), Cause: z.string().optional() }).passthrough().optional(),
   parallelAggregateInput: z.object({
       branchOutputs: z.array(BranchResultSchema).optional(),
-      mapResultsDetails: z.object({
-          MapRunArn: z.string().optional(),
-          ResultWriterDetails: z.object({
-              Bucket: z.string().optional(),
-              Key: z.string().optional(),
-          }).passthrough().optional(),
-      }).passthrough().optional(),
+      /** S3 descriptor when the Distributed Map has a ResultWriter; the inline branch results when it has none. */
+      mapResultsDetails: z.union([
+          z.object({
+              MapRunArn: z.string().optional(),
+              ResultWriterDetails: z.object({
+                  Bucket: z.string().optional(),
+                  Key: z.string().optional(),
+              }).passthrough().optional(),
+          }).passthrough(),
+          z.array(BranchResultSchema),
+      ]).optional(),
       aggregationConfig: AggregationConfigSchema.optional(),
       originalStepInstanceId: z.string(),
   }).optional(),
