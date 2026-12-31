@@ -9,6 +9,7 @@ import {
   type FlowDefinition,
   type ProcessorInput,
   type StepInstance,
+  PermanentStepError,
 } from '@allma/core-types';
 import { mockClient, resetAwsClientMocks } from '../../_helpers/aws-mock.js';
 import { makeFlowDefinition, makeStepInstance, makeRuntimeState } from '../../_helpers/fixtures.js';
@@ -368,6 +369,107 @@ describe('handleParallelAggregation', () => {
     );
   });
 
+  describe('source of branch results', () => {
+    const detailsInput = (
+      mapResultsDetails: unknown,
+      aggregationConfig: AggregationConfig = collect,
+      branchOutputs?: BranchResult[],
+    ): Exclude<ProcessorInput['parallelAggregateInput'], undefined> =>
+      ({ originalStepInstanceId: 'parallel', aggregationConfig, mapResultsDetails, branchOutputs }) as never;
+
+    const aggregated = (state: Awaited<ReturnType<typeof handleParallelAggregation>>) =>
+      state.updatedRuntimeState.currentContextData.steps_output.parallel;
+
+    const inline = [
+      { branchId: 'b1', output: { v: 1 } },
+      { branchId: 'b2', error: { errorName: 'X', errorMessage: 'soft', isRetryable: false } },
+    ] as BranchResult[];
+
+    it('aggregates an inline array of branch results without fetching from S3', async () => {
+      const result = await handleParallelAggregation(
+        detailsInput([inline[0]]), makeRuntimeState({ currentContextData: {} }), flow(), 'corr',
+      );
+
+      expect(aggregated(result).aggregatedData).toEqual([{ v: 1 }]);
+      expect(s3Mock).not.toHaveReceivedCommand(GetObjectCommand);
+    });
+
+    it('turns an inline failed branch into {branchId, error} when failOnBranchError is false', async () => {
+      const result = await handleParallelAggregation(
+        detailsInput(inline, { ...collect, failOnBranchError: false }),
+        makeRuntimeState({ currentContextData: {} }), flow(), 'corr',
+      );
+
+      expect(aggregated(result).aggregatedData).toEqual([
+        { v: 1 },
+        { branchId: 'b2', error: { errorName: 'X', errorMessage: 'soft', isRetryable: false } },
+      ]);
+    });
+
+    it('fails the flow on an inline failed branch when failOnBranchError is true', async () => {
+      const { updatedRuntimeState } = await handleParallelAggregation(
+        detailsInput(inline), makeRuntimeState({ currentContextData: {} }), flow(), 'corr',
+      );
+
+      expect(updatedRuntimeState.status).toBe('FAILED');
+      expect(updatedRuntimeState.errorInfo?.errorName).toBe('ParallelBranchExecutionError');
+    });
+
+    it('fetches results from the S3 manifest when the descriptor is complete, ahead of branchOutputs', async () => {
+      s3Mock.on(GetObjectCommand, { Key: 'manifest.json' }).resolves({
+        Body: { transformToString: async () => JSON.stringify({ ResultFiles: { SUCCEEDED: [{ Key: 'chunk-0' }] } }) },
+      } as never);
+      s3Mock.on(GetObjectCommand, { Key: 'chunk-0' }).resolves({
+        Body: { transformToString: async () => JSON.stringify([{ Output: JSON.stringify({ branchId: 'b1', output: { v: 'from-s3' } }) }]) },
+      } as never);
+      const descriptor = { MapRunArn: 'arn:map', ResultWriterDetails: { Bucket: 'traces-bucket', Key: 'manifest.json' } };
+
+      const result = await handleParallelAggregation(
+        detailsInput(descriptor, collect, [{ branchId: 'x', output: { v: 'ignored' } }] as BranchResult[]),
+        makeRuntimeState({ currentContextData: {} }), flow(), 'corr',
+      );
+
+      expect(aggregated(result).aggregatedData).toEqual([{ v: 'from-s3' }]);
+    });
+
+    it('uses branchOutputs when mapResultsDetails is absent', async () => {
+      const result = await handleParallelAggregation(
+        detailsInput(undefined, collect, [{ branchId: 'b1', output: { v: 1 } }] as BranchResult[]),
+        makeRuntimeState({ currentContextData: {} }), flow(), 'corr',
+      );
+
+      expect(aggregated(result).aggregatedData).toEqual([{ v: 1 }]);
+    });
+
+    it.each([
+      ['an empty inline array', detailsInput([]), undefined],
+      ['an empty branchOutputs array', detailsInput(undefined, collect, []), undefined],
+    ])('returns an empty aggregation for a zero-branch fan-out (%s)', async (_name, input) => {
+      const result = await handleParallelAggregation(
+        input, makeRuntimeState({ currentContextData: {} }), flow(), 'corr',
+      );
+
+      expect(result.updatedRuntimeState.status).not.toBe('FAILED');
+      expect(aggregated(result).aggregatedData).toEqual([]);
+    });
+
+    it.each([
+      ['absent', undefined],
+      ['a descriptor without ResultWriterDetails', { MapRunArn: 'arn:map' }],
+      ['a descriptor without a manifest Key', { MapRunArn: 'arn:map', ResultWriterDetails: { Bucket: 'traces-bucket' } }],
+      ['a descriptor without MapRunArn', { ResultWriterDetails: { Bucket: 'traces-bucket', Key: 'manifest.json' } }],
+      ['a string', 'not-a-descriptor'],
+    ])('throws PermanentStepError instead of returning [] when mapResultsDetails is %s and there are no branchOutputs', async (_name, details) => {
+      const call = handleParallelAggregation(
+        detailsInput(details), makeRuntimeState({ currentContextData: {} }), flow(), 'corr',
+      );
+
+      await expect(call).rejects.toThrow(PermanentStepError);
+      await expect(call).rejects.toThrow(/mapResultsDetails is missing or unrecognized/);
+      expect(s3Mock).not.toHaveReceivedCommand(GetObjectCommand);
+    });
+  });
+
   describe('NONE strategy (barrier)', () => {
     const none = (failOnBranchError: boolean): AggregationConfig =>
       ({ strategy: AggregationStrategy.NONE, failOnBranchError } as AggregationConfig);
@@ -407,6 +509,18 @@ describe('handleParallelAggregation', () => {
 
       expect(updatedRuntimeState.status).toBe('FAILED');
       expect(updatedRuntimeState.errorInfo?.errorName).toBe('ParallelBranchExecutionError');
+      expect(s3Mock).not.toHaveReceivedCommand(GetObjectCommand);
+    });
+
+    it('returns the barrier summary without reading results when failOnBranchError is false and no source exists', async () => {
+      const input = { originalStepInstanceId: 'parallel', aggregationConfig: none(false) } as never;
+
+      const { updatedRuntimeState } = await handleParallelAggregation(
+        input, makeRuntimeState({ currentContextData: {} }), flow(), 'corr',
+      );
+
+      expect(updatedRuntimeState.status).not.toBe('FAILED');
+      expect(updatedRuntimeState.currentContextData.steps_output.parallel).toEqual({ aggregatedData: null, aggregationSkipped: true });
       expect(s3Mock).not.toHaveReceivedCommand(GetObjectCommand);
     });
 

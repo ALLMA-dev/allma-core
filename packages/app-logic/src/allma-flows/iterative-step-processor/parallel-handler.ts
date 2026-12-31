@@ -211,6 +211,19 @@ function isBranchFailed(branchResult: BranchResult): { failed: boolean; error?: 
     return { failed: false };
 }
 
+type MapResultsDetails = NonNullable<Exclude<ProcessorInput['parallelAggregateInput'], undefined>['mapResultsDetails']>;
+type FetchableMapResultsDetails = Exclude<MapResultsDetails, BranchResult[]>;
+
+/**
+ * Whether the Distributed Map wrote a manifest we can read. Key is required because
+ * fetchDistributedMapResults (core-sdk s3Utils.ts) returns [] when Bucket or Key is missing, which
+ * would turn a malformed descriptor into a silent empty aggregation.
+ */
+function hasFetchableResultWriterManifest(details: MapResultsDetails | undefined): details is FetchableMapResultsDetails {
+    return !!details && !Array.isArray(details)
+        && !!details.MapRunArn && !!details.ResultWriterDetails?.Bucket && !!details.ResultWriterDetails?.Key;
+}
+
 export const handleParallelAggregation = async (
     parallelAggregateInput: Exclude<ProcessorInput['parallelAggregateInput'], undefined>,
     runtimeState: FlowRuntimeState,
@@ -229,7 +242,7 @@ export const handleParallelAggregation = async (
         maxConcurrency: 0,
     };
 
-    let branchOutputs = parallelAggregateInput.branchOutputs || [];
+    let branchOutputs: BranchResult[] = [];
 
     // The NONE strategy is a barrier that does not collect branch results. With failOnBranchError it
     // still needs the small per-branch statuses; with failOnBranchError=false it needs nothing at all,
@@ -237,14 +250,24 @@ export const handleParallelAggregation = async (
     const isNoneStrategy = aggregationConfig.strategy === AggregationStrategy.NONE;
     const skipBranchFetch = isNoneStrategy && !aggregationConfig.failOnBranchError;
 
-    // Check if Distributed Map results exist in S3 (from PARALLEL_FORK_S3)
-    if (!skipBranchFetch && parallelAggregateInput.mapResultsDetails?.MapRunArn && parallelAggregateInput.mapResultsDetails?.ResultWriterDetails?.Bucket) {
-        log_info('Detected Distributed Map results. Fetching from S3 manifest...', { mapResultsDetails: parallelAggregateInput.mapResultsDetails }, correlationId);
-        try {
-            branchOutputs = await fetchDistributedMapResults(parallelAggregateInput.mapResultsDetails, correlationId);
-        } catch (e: any) {
-            log_error(`Failed to fetch Distributed Map results: ${e.message}`, { error: e }, correlationId);
-            throw new PermanentStepError(`Failed to fetch Distributed Map results: ${e.message}`);
+    if (!skipBranchFetch) {
+        const { mapResultsDetails } = parallelAggregateInput;
+        if (hasFetchableResultWriterManifest(mapResultsDetails)) {
+            log_info('Detected Distributed Map results. Fetching from S3 manifest...', { mapResultsDetails }, correlationId);
+            try {
+                branchOutputs = await fetchDistributedMapResults(mapResultsDetails, correlationId);
+            } catch (e: any) {
+                log_error(`Failed to fetch Distributed Map results: ${e.message}`, { error: e }, correlationId);
+                throw new PermanentStepError(`Failed to fetch Distributed Map results: ${e.message}`);
+            }
+        } else if (Array.isArray(mapResultsDetails)) {
+            branchOutputs = mapResultsDetails;
+        } else if (parallelAggregateInput.branchOutputs) {
+            branchOutputs = parallelAggregateInput.branchOutputs;
+        } else {
+            const message = 'Cannot aggregate parallel branches: mapResultsDetails is missing or unrecognized and no branchOutputs were provided. The Distributed Map may lack a ResultWriter.';
+            log_error(message, { mapResultsDetails }, correlationId);
+            throw new PermanentStepError(message);
         }
     }
 
