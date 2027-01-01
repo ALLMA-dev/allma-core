@@ -89,15 +89,26 @@ as a cross-artifact reference.
 
 | Function | Authors | Reference field it satisfies |
 | --- | --- | --- |
-| `definePrompt(spec)` | a prompt template | `promptTemplateId` (`PromptRef`) |
+| `definePrompt(spec)` | a prompt template; accepts an optional `isPublished` (see below) | `promptTemplateId` (`PromptRef`) |
 | `defineStep(meta, draft)` | a reusable step definition | `stepDefinitionId` via `.fromDefinition(handle)` (`StepDefRef`) |
 | `defineMcpConnection(spec)` | an MCP connection | `mcpConnectionId` (`McpConnectionRef`) |
 | `defineFlow(options)` | a flow | `subFlowDefinitionId` / `flowDefinitionId` (`FlowRef`) |
 
 ```ts
-const prompt = definePrompt({ id: 'p', name: 'P', content: 'Summarize {{document}}' });
+const prompt = definePrompt({
+  id: 'p', name: 'P', content: 'Summarize {{document}}',
+  isPublished: true, // publish on import
+});
 llmInvocation({ llmProvider: 'AWS_BEDROCK', modelId, promptTemplateId: prompt });
 ```
+
+`definePrompt` accepts an optional `isPublished: true`, which publishes the prompt
+when it is imported (CDK config import or `allma-flows deploy`). Without it the
+prompt is imported as a draft and the export carries no `isPublished` key. An
+`LLM_INVOCATION` step loads only the published version, so a prompt it references
+must be published. Removing `isPublished` later does not unpublish a prompt;
+unpublish it through the admin API. The `--publish` flag of `allma-flows deploy`
+covers flows only.
 
 The builder normalizes a handle to its string `id` in the emitted artifact, so the
 wire contract is unchanged. `external('id')` keeps a bare string for an

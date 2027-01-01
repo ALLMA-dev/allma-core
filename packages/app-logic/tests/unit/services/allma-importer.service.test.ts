@@ -129,6 +129,15 @@ describe('AllmaImporterService.import — new version of an existing entity', ()
     }));
   });
 
+  it('publishes a prompt imported for an unseen id', async () => {
+    const result = await importData({ promptTemplates: [prompt(1, true)] as AllmaExportFormat['promptTemplates'] });
+
+    expect(result.errors).toEqual([]);
+    expect(result.created.prompts).toBe(1);
+    expect(puts().find((p) => p.Item?.SK === 'METADATA')).toMatchObject({ Item: { publishedVersion: 1 } });
+    expect(puts().find((p) => p.Item?.SK === 'VERSION#1')).toMatchObject({ Item: { isPublished: true } });
+  });
+
   it('still overwrites an existing version slot in place', async () => {
     seedMaster(FLOW_PK, 1);
     seed({ PK: FLOW_PK, SK: 'VERSION#1', ...flow(1, false) });
