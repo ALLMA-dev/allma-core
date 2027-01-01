@@ -91,8 +91,14 @@ export default definePrompt({
   id: 'summary-prompt',
   name: 'Document summary',
   content: 'Summarize the following document in 3 sentences:\n\n{{document}}',
+  isPublished: true, // publish on import
 });
 ```
+
+`isPublished: true` publishes the prompt when it is imported. Without it the prompt
+is imported as a draft, and the `LLM_INVOCATION` step loads only the published
+version, so the flow below could not use a draft prompt. Removing `isPublished`
+later does not unpublish a prompt; unpublish it through the admin API.
 
 ```ts title="flows/uses-prompt.flow.ts"
 import { defineFlow, llmInvocation, endFlow } from '@allma/flow-builder';
