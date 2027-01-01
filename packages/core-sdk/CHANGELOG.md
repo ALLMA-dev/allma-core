@@ -1,5 +1,14 @@
 # @allma/core-sdk
 
+## 1.4.4
+
+### Patch Changes
+
+- 732e476: Stop withAdminAuth from logging the raw API Gateway event on auth and handler errors; log only userId, route, method and the error reason.
+- Updated dependencies [aa2adf5]
+- Updated dependencies [178694a]
+  - @allma/core-types@2.4.0
+
 ## 1.4.3
 
 ### Patch Changes

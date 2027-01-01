@@ -1,5 +1,11 @@
 # @allma/admin-shell
 
+## 13.1.2
+
+### Patch Changes
+
+- 380ea27: Prevent flow connection drags from creating duplicate transitions.
+
 ## 13.1.1
 
 ### Patch Changes
