@@ -1,5 +1,20 @@
 # @allma/flow-builder
 
+## 0.5.0
+
+### Minor Changes
+
+- f2b0262: `definePrompt` accepts an optional `isPublished`. With `isPublished: true` the prompt is published on import, so the LLM_INVOCATION step can load it. Without it the export is unchanged and the prompt is imported as a draft.
+
+### Patch Changes
+
+- c895da5: `allma-flows eject` now keeps `customConfig` and `moduleIdentifier` on typed steps, so an ejected flow builds back to the same JSON. Eject now stops with an error that names the step and the field when the builder cannot express a field. This includes `fill` (the Visual Editor node colour) and `outputValidation`, which eject dropped silently on module steps before.
+- Updated dependencies [aa2adf5]
+- Updated dependencies [178694a]
+- Updated dependencies [732e476]
+  - @allma/core-types@2.4.0
+  - @allma/core-sdk@1.4.4
+
 ## 0.4.1
 
 ### Patch Changes

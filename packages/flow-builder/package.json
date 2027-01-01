@@ -1,6 +1,6 @@
 {
   "name": "@allma/flow-builder",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "TypeScript builder and CLI for authoring Allma flow definitions as code, with compile-time type safety and a deterministic JSON artifact.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -42,8 +42,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@allma/core-sdk": "^1.4.3",
-    "@allma/core-types": "^2.3.1"
+    "@allma/core-sdk": "^1.4.4",
+    "@allma/core-types": "^2.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",

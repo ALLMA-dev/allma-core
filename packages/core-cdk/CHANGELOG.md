@@ -1,5 +1,22 @@
 # @allma/core-cdk
 
+## 1.10.0
+
+### Minor Changes
+
+- 178694a: A flow removed from the config bundle (`initialAllmaConfigPath`) is now unpublished on the next `cdk deploy`. It is never deleted, and adding it back publishes it again. Only flows that the same bundle imported before are unpublished: flows made in the Admin Panel or imported by another bundle stay published, and so do flows whose owner is unknown, which are named in the importer log. An empty or failed import unpublishes nothing. The first import after the upgrade only stamps ownership (`configBundleId` on the flow metadata), so it unpublishes nothing. `allma-flows deploy` and `POST /v1/allma/import` do not prune. The Admin Panel lists of flows, prompts and tags now return every page instead of the first 1 MB.
+
+### Patch Changes
+
+- aa2adf5: Parallel fan-outs keep working when the `@aws-cdk/aws-stepfunctions:useDistributedMapResultWriterV2` feature flag is on. Both Distributed Maps now set `resultWriterV2` next to `resultWriter`, with the same bucket and prefix, so the ResultWriter is rendered for either flag value. The parallel aggregator now aggregates an inline array of branch results like results fetched from S3, and fails the step with a `PermanentStepError` naming `mapResultsDetails` when no branch results exist, instead of returning an empty `aggregatedData`. `ProcessorInput['parallelAggregateInput']['mapResultsDetails']` is widened to the S3 descriptor or an array of `BranchResult`; TypeScript code that reads `.MapRunArn` or `.ResultWriterDetails` from it without narrowing needs an `Array.isArray` check.
+- a54b8df: Preserve failed S3 payload reads through input mapping and template rendering so they cannot be mistaken for unset input or literal text.
+- 6b331d0: Declare `fast-xml-parser` as a core-cdk dependency so bundled Lambda code can resolve it.
+- Updated dependencies [aa2adf5]
+- Updated dependencies [178694a]
+- Updated dependencies [732e476]
+  - @allma/core-types@2.4.0
+  - @allma/core-sdk@1.4.4
+
 ## 1.9.1
 
 ### Patch Changes
