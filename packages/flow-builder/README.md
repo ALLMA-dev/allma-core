@@ -106,6 +106,7 @@ import { definePrompt, defineStep, defineMcpConnection, llmInvocation } from '@a
 
 export const summaryPrompt = definePrompt({
   id: 'summary-prompt', name: 'Summary', content: 'Summarize: {{document}}',
+  isPublished: true, // publish on import so LLM_INVOCATION can load it
 });
 
 export const summarize = defineStep(
@@ -118,6 +119,12 @@ export const githubMcp = defineMcpConnection({
   serverUrl: 'https://mcp.example.com', authentication: { type: 'NONE' },
 });
 ```
+
+`definePrompt` accepts an optional `isPublished: true`, which publishes the prompt
+when it is imported (CDK config import or `allma-flows deploy`). Without it the
+prompt is imported as a draft, and `LLM_INVOCATION` loads only the published
+version, so a draft prompt cannot be used by an LLM step. Removing `isPublished`
+later does not unpublish a prompt; unpublish it through the admin API.
 
 Each returns a typed **handle** (`{ id, kind, build(), toExport() }`). The handle
 *is* a typed object reference: pass it straight into a step instead of a bare

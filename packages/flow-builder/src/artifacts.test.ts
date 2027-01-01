@@ -40,6 +40,32 @@ describe('definePrompt', () => {
     expect(() => prompt.build()).toThrow(ArtifactBuildError);
   });
 
+  it.each(['createdAt', 'updatedAt', 'publishedAt'])('rejects the server-owned key %s', (key) => {
+    const prompt = definePrompt({ id: 'p', name: 'P', content: 'x', [key]: '2026-01-01T00:00:00.000Z' } as never);
+    expect(() => prompt.build()).toThrow(new RegExp(key));
+  });
+
+  it('rejects a non-boolean isPublished', () => {
+    const prompt = definePrompt({ id: 'p', name: 'P', content: 'x', isPublished: 'yes' } as never);
+    expect(() => prompt.build()).toThrow(ArtifactBuildError);
+  });
+
+  it('carries an authored isPublished: true into the deploy-valid export', () => {
+    const prompt = definePrompt({ id: 'p', name: 'P', content: 'x', isPublished: true });
+    expect(prompt.build().isPublished).toBe(true);
+    const exported = prompt.toExport();
+    expect(exported.promptTemplates?.[0].isPublished).toBe(true);
+    const result = validateAllmaConfig(exported, 'p.prompt.json');
+    expect(result.success, JSON.stringify((result as { error?: unknown }).error)).toBe(true);
+  });
+
+  it('keeps an authored isPublished: false and emits no isPublished key when omitted', () => {
+    const omitted = definePrompt({ id: 'p', name: 'P', content: 'x' });
+    expect('isPublished' in omitted.build()).toBe(false);
+    expect(stableStringify(omitted.toExport())).not.toContain('isPublished');
+    expect(definePrompt({ id: 'p', name: 'P', content: 'x', isPublished: false }).build().isPublished).toBe(false);
+  });
+
   it('rejects an empty content via the schema', () => {
     expect(() => definePrompt({ id: 'p', name: 'P', content: '' }).build()).toThrow(ArtifactBuildError);
   });

@@ -47,6 +47,10 @@ export interface DefinedArtifact {
 
 // --- Prompt templates ----------------------------------------------------------
 
+/**
+ * `isPublished` is omitted only to drop the base schema's `default(false)`; it is re-added
+ * below as an optional authorable field so an omitted key stays absent from the export.
+ */
 const PROMPT_SERVER_FIELDS = {
   isPublished: true,
   createdAt: true,
@@ -54,10 +58,15 @@ const PROMPT_SERVER_FIELDS = {
   publishedAt: true,
 } as const;
 
-/** The author-facing prompt-template schema (server-owned fields removed). */
-const PromptAuthoringSchema = PromptTemplateSchema.omit(PROMPT_SERVER_FIELDS);
+/**
+ * The author-facing prompt-template schema: server-owned fields removed, plus an optional
+ * `isPublished` with no default (`true` publishes the prompt on import).
+ */
+const PromptAuthoringSchema = PromptTemplateSchema.omit(PROMPT_SERVER_FIELDS).extend({
+  isPublished: z.boolean().optional(),
+});
 
-/** Input accepted by {@link definePrompt} — a prompt template minus server fields. */
+/** Input accepted by {@link definePrompt}: a prompt template minus server fields, with an optional `isPublished`. */
 export type PromptInput = z.input<typeof PromptAuthoringSchema>;
 
 /** A prompt template authored in code: a typed {@link PromptRef} plus emitters. */
